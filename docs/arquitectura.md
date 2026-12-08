@@ -22,6 +22,10 @@ Panel del negocio (Next.js) ──► FastAPI
 - `docker-compose.yml`: base de datos local.
 
 ## Decisiones
-- **Modelo:** Claude Haiku 5.5 por costo y velocidad; Sonnet 5.5 para casos complejos.
+- **Proveedores intercambiables:** el agente usa un historial neutral y cada proveedor
+  (`app/proveedores/`) lo traduce a su API. Se elige con `PROVEEDOR_IA`.
+- **Desarrollo y demos:** Gemini (plan gratuito), solo con datos de prueba.
+- **Producción:** Claude Haiku 5.5 por costo y velocidad; Sonnet 5.5 para casos complejos.
+  Con clientes reales hay que usar un plan de pago por privacidad de datos.
 - **Datos:** el agente nunca inventa precios u horarios; los obtiene siempre con herramientas.
 - **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos.

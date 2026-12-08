@@ -1,20 +1,34 @@
 from datetime import date, timedelta
-from types import SimpleNamespace
 
 from app.agente import ejecutar_herramienta, responder
 from app.negocio import Agenda
+from app.proveedores.base import Llamada, Respuesta
 
 
-def _proximo_lunes() -> date:
+def _proximo(dia_semana: int) -> date:
     d = date.today() + timedelta(days=1)
-    while d.weekday() != 0:
+    while d.weekday() != dia_semana:
         d += timedelta(days=1)
     return d
 
 
+class ProveedorFalso:
+    """Devuelve respuestas predefinidas; no gasta cuota de ninguna API."""
+
+    nombre = "falso"
+
+    def __init__(self, *respuestas: Respuesta):
+        self._respuestas = iter(respuestas)
+        self.llamadas_recibidas = 0
+
+    def generar(self, sistema, historial, herramientas):
+        self.llamadas_recibidas += 1
+        return next(self._respuestas)
+
+
 def test_disponibilidad_y_agendado():
     agenda = Agenda()
-    f = _proximo_lunes().isoformat()
+    f = _proximo(0).isoformat()
     assert "09:00" in ejecutar_herramienta("ver_disponibilidad", {"fecha": f}, agenda)
     args = {
         "nombre": "Ana",
@@ -29,26 +43,35 @@ def test_disponibilidad_y_agendado():
 
 
 def test_domingo_cerrado():
-    agenda = Agenda()
-    d = date.today() + timedelta(days=1)
-    while d.weekday() != 6:
-        d += timedelta(days=1)
-    assert "No hay horas" in ejecutar_herramienta("ver_disponibilidad", {"fecha": d.isoformat()}, agenda)
-
-
-def test_bucle_del_agente_con_cliente_falso():
-    """El agente llama una herramienta y luego responde con texto."""
-    llamada_herramienta = SimpleNamespace(
-        stop_reason="tool_use",
-        content=[SimpleNamespace(type="tool_use", id="t1", name="consultar_info_negocio", input={})],
+    resultado = ejecutar_herramienta(
+        "ver_disponibilidad", {"fecha": _proximo(6).isoformat()}, Agenda()
     )
-    final = SimpleNamespace(
-        stop_reason="end_turn",
-        content=[SimpleNamespace(type="text", text="La limpieza cuesta $30.")],
-    )
-    respuestas = iter([llamada_herramienta, final])
-    falso = SimpleNamespace(messages=SimpleNamespace(create=lambda **_: next(respuestas)))
+    assert "No hay horas" in resultado
 
-    mensajes = [{"role": "user", "content": "¿Cuánto cuesta una limpieza?"}]
-    assert responder(mensajes, Agenda(), cliente=falso) == "La limpieza cuesta $30."
-    assert mensajes[2]["content"][0]["type"] == "tool_result"
+
+def test_agendar_con_datos_incompletos_no_rompe():
+    assert "Faltan datos" in ejecutar_herramienta("agendar_cita", {"nombre": "Ana"}, Agenda())
+
+
+def test_bucle_del_agente_llama_herramienta_y_responde():
+    proveedor = ProveedorFalso(
+        Respuesta(texto="", llamadas=[Llamada("t1", "consultar_info_negocio", {})]),
+        Respuesta(texto="La limpieza cuesta $30."),
+    )
+    historial = [{"rol": "usuario", "texto": "¿Cuánto cuesta una limpieza?"}]
+
+    assert responder(historial, Agenda(), proveedor=proveedor) == "La limpieza cuesta $30."
+    assert historial[2]["rol"] == "herramienta"
+    assert "$30" in historial[2]["resultados"][0].contenido
+
+
+def test_limite_de_pasos_evita_bucle_infinito():
+    siempre_llama = [
+        Respuesta(texto="", llamadas=[Llamada("t", "consultar_info_negocio", {})])
+    ] * 20
+    proveedor = ProveedorFalso(*siempre_llama)
+
+    texto = responder([{"rol": "usuario", "texto": "hola"}], Agenda(), proveedor=proveedor)
+
+    assert "derivo" in texto
+    assert proveedor.llamadas_recibidas == 6

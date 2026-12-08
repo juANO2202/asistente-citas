@@ -39,7 +39,7 @@ def salud() -> dict[str, str]:
 def chat(datos: ChatIn) -> ChatOut:
     sesion_id = datos.sesion_id or str(uuid4())
     historial = SESIONES.setdefault(sesion_id, [])
-    historial.append({"role": "user", "content": datos.mensaje})
+    historial.append({"rol": "usuario", "texto": datos.mensaje})
     texto = responder(historial, AGENDA)
     return ChatOut(respuesta=texto, sesion_id=sesion_id)
 

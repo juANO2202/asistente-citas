@@ -5,7 +5,7 @@ odontológicos). Responde consultas, muestra disponibilidad y agenda citas por c
 próximamente, WhatsApp.
 
 ## Stack
-- **Backend:** Python 3.13, FastAPI, SDK de Anthropic (agente con tool calling), SQLAlchemy, Alembic, PostgreSQL
+- **Backend:** Python 3.13, FastAPI, agente con tool calling independiente del proveedor (Gemini y Claude), SQLAlchemy, Alembic, PostgreSQL
 - **Frontend:** Next.js 16, React 19, TypeScript 7, Tailwind CSS 4
 - **Infra:** Docker
 
@@ -14,7 +14,7 @@ próximamente, WhatsApp.
 cd backend
 python -m venv .venv
 .\.venv\Scripts\pip install -e . --group dev
-copy ..\.env.example .env   # completar ANTHROPIC_API_KEY
+copy ..\.env.example .env   # completar GEMINI_API_KEY (gratis) o ANTHROPIC_API_KEY
 .\.venv\Scripts\uvicorn app.main:app --reload
 ```
 
@@ -27,6 +27,7 @@ cd backend
 
 ## Estado
 - [x] Agente base con 3 herramientas (info, disponibilidad, agendar)
+- [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
 - [ ] Chat web en el frontend
 - [ ] Persistencia en PostgreSQL y multi-negocio
 - [ ] RAG con la información de cada negocio
