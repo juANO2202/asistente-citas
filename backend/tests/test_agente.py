@@ -1,8 +1,12 @@
 from datetime import date, timedelta
 
-from app.agente import ejecutar_herramienta, responder
-from app.negocio import Agenda
+import pytest
+
+from app.agente import _prompt_sistema, ejecutar_herramienta, responder
+from app.negocio import Agenda, cargar_negocios
 from app.proveedores.base import Llamada, Respuesta
+
+NEGOCIOS = cargar_negocios()
 
 
 def _proximo(dia_semana: int) -> date:
@@ -10,6 +14,16 @@ def _proximo(dia_semana: int) -> date:
     while d.weekday() != dia_semana:
         d += timedelta(days=1)
     return d
+
+
+def _args(fecha: date, hora: str = "10:00") -> dict:
+    return {
+        "nombre": "Ana",
+        "telefono": "0999999999",
+        "fecha": fecha.isoformat(),
+        "hora": hora,
+        "motivo": "limpieza",
+    }
 
 
 class ProveedorFalso:
@@ -26,41 +40,77 @@ class ProveedorFalso:
         return next(self._respuestas)
 
 
+def test_se_cargan_los_negocios_de_ejemplo():
+    assert {"consultorio-demo", "barberia-demo", "veterinaria-demo"} <= set(NEGOCIOS)
+
+
+def test_los_horarios_respetan_duracion_y_cierre():
+    consultorio = NEGOCIOS["consultorio-demo"]
+    horas = consultorio.horas_del_dia(_proximo(0))
+    assert horas[0] == "09:00" and horas[-1] == "16:30"
+    barberia = NEGOCIOS["barberia-demo"]
+    assert barberia.horas_del_dia(_proximo(0))[-1] == "18:00"  # turnos de 60 min
+    assert consultorio.horas_del_dia(_proximo(6)) == []
+
+
 def test_disponibilidad_y_agendado():
-    agenda = Agenda()
-    f = _proximo(0).isoformat()
-    assert "09:00" in ejecutar_herramienta("ver_disponibilidad", {"fecha": f}, agenda)
-    args = {
-        "nombre": "Ana",
-        "telefono": "0999999999",
-        "fecha": f,
-        "hora": "09:00",
-        "motivo": "limpieza",
-    }
-    assert ejecutar_herramienta("agendar_cita", args, agenda) == "Cita agendada."
-    assert "ocupada" in ejecutar_herramienta("agendar_cita", args, agenda)
-    assert "09:00" not in ejecutar_herramienta("ver_disponibilidad", {"fecha": f}, agenda)
-
-
-def test_domingo_cerrado():
-    resultado = ejecutar_herramienta(
-        "ver_disponibilidad", {"fecha": _proximo(6).isoformat()}, Agenda()
+    negocio, agenda = NEGOCIOS["consultorio-demo"], Agenda()
+    f = _proximo(0)
+    assert "10:00" in ejecutar_herramienta(
+        "ver_disponibilidad", {"fecha": f.isoformat()}, agenda, negocio
     )
-    assert "No hay horas" in resultado
+    assert ejecutar_herramienta("agendar_cita", _args(f), agenda, negocio) == "Cita agendada."
+    assert "ocupada" in ejecutar_herramienta("agendar_cita", _args(f), agenda, negocio)
+    libres = ejecutar_herramienta("ver_disponibilidad", {"fecha": f.isoformat()}, agenda, negocio)
+    assert "10:00" not in libres
+
+
+def test_cada_negocio_tiene_su_propia_agenda():
+    f = _proximo(0)
+    agenda_a, agenda_b = Agenda(), Agenda()
+    ejecutar_herramienta("agendar_cita", _args(f), agenda_a, NEGOCIOS["consultorio-demo"])
+    assert agenda_b.citas == []
+
+
+@pytest.mark.parametrize("hora", ["03:00", "10:15", "25:99", "17:00"])
+def test_no_agenda_horas_fuera_del_horario(hora):
+    negocio, agenda = NEGOCIOS["consultorio-demo"], Agenda()
+    resultado = ejecutar_herramienta("agendar_cita", _args(_proximo(0), hora), agenda, negocio)
+    assert "no existe" in resultado
+    assert agenda.citas == []
+
+
+def test_no_agenda_en_domingo_ni_en_fechas_pasadas():
+    negocio, agenda = NEGOCIOS["consultorio-demo"], Agenda()
+    assert "no existe" in ejecutar_herramienta("agendar_cita", _args(_proximo(6)), agenda, negocio)
+    ayer = date.today() - timedelta(days=1)
+    assert "pasada" in ejecutar_herramienta("agendar_cita", _args(ayer), agenda, negocio)
+    assert "No hay horas" in ejecutar_herramienta(
+        "ver_disponibilidad", {"fecha": _proximo(6).isoformat()}, agenda, negocio
+    )
 
 
 def test_agendar_con_datos_incompletos_no_rompe():
-    assert "Faltan datos" in ejecutar_herramienta("agendar_cita", {"nombre": "Ana"}, Agenda())
+    negocio = NEGOCIOS["consultorio-demo"]
+    assert "Faltan datos" in ejecutar_herramienta(
+        "agendar_cita", {"nombre": "Ana"}, Agenda(), negocio
+    )
+
+
+def test_el_prompt_incluye_el_nombre_y_las_reglas_del_negocio():
+    prompt = _prompt_sistema(NEGOCIOS["veterinaria-demo"])
+    assert "Veterinaria Patitas" in prompt and "mascota" in prompt
 
 
 def test_bucle_del_agente_llama_herramienta_y_responde():
+    negocio = NEGOCIOS["consultorio-demo"]
     proveedor = ProveedorFalso(
         Respuesta(texto="", llamadas=[Llamada("t1", "consultar_info_negocio", {})]),
         Respuesta(texto="La limpieza cuesta $30."),
     )
     historial = [{"rol": "usuario", "texto": "¿Cuánto cuesta una limpieza?"}]
 
-    assert responder(historial, Agenda(), proveedor=proveedor) == "La limpieza cuesta $30."
+    assert responder(historial, Agenda(), negocio, proveedor=proveedor) == "La limpieza cuesta $30."
     assert historial[2]["rol"] == "herramienta"
     assert "$30" in historial[2]["resultados"][0].contenido
 
@@ -71,7 +121,12 @@ def test_limite_de_pasos_evita_bucle_infinito():
     ] * 20
     proveedor = ProveedorFalso(*siempre_llama)
 
-    texto = responder([{"rol": "usuario", "texto": "hola"}], Agenda(), proveedor=proveedor)
+    texto = responder(
+        [{"rol": "usuario", "texto": "hola"}],
+        Agenda(),
+        NEGOCIOS["consultorio-demo"],
+        proveedor=proveedor,
+    )
 
     assert "derivo" in texto
     assert proveedor.llamadas_recibidas == 6

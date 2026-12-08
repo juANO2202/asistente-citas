@@ -11,7 +11,7 @@ export default function Home() {
       <main className="flex-1">
         <Hero />
         <section id="demo" aria-label="Demo del asistente" className="mx-auto max-w-6xl px-5 sm:px-8">
-          <Demo />
+          <Demo slug="consultorio-demo" />
         </section>
         <ComoFunciona />
         <Beneficios />

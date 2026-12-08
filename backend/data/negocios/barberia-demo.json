@@ -1,0 +1,19 @@
+{
+  "slug": "barberia-demo",
+  "nombre": "Barbería Filo",
+  "rubro": "Barbería",
+  "descripcion_asistente": "una barbería",
+  "saludo": "¡Hola! Soy el asistente de Barbería Filo. Te cuento servicios y precios, o te reservo tu turno. ¿Qué necesitas?",
+  "sugerencias": ["¿Cuánto cuesta un corte?", "¿Tienen paquetes?", "Quiero reservar un turno"],
+  "info": "Barbería Filo (datos de ejemplo, precios de referencia de barberías de Ambato)\nHorario: lunes a sábado de 09:00 a 19:00. Domingos cerrado.\nServicios y precios:\n- Corte de cabello: $12\n- Corte fade básico: $10\n- Corte de barba: $8\n- Paquete corte + perfilado de barba + limpieza facial: $30\nFormas de pago: efectivo y transferencia.\nCada turno dura 60 minutos.",
+  "duracion_min": 60,
+  "horario": {
+    "0": [["09:00", "19:00"]],
+    "1": [["09:00", "19:00"]],
+    "2": [["09:00", "19:00"]],
+    "3": [["09:00", "19:00"]],
+    "4": [["09:00", "19:00"]],
+    "5": [["09:00", "19:00"]]
+  },
+  "reglas_extra": "Para reservar pide qué servicio quiere el cliente y úsalo como motivo."
+}

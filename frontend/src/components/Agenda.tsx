@@ -18,7 +18,7 @@ export function Agenda({ citas }: { citas: Cita[] }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-line px-5 py-4">
         <div>
-          <h3 className="text-sm font-medium">Agenda del consultorio</h3>
+          <h3 className="text-sm font-medium">Agenda de citas</h3>
           <p className="text-xs text-ink-2">Se actualiza con cada cita agendada</p>
         </div>
         <span className="rounded-full bg-accent-soft px-2.5 py-1 font-mono text-xs text-accent tabular-nums">

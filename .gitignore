@@ -1,4 +1,6 @@
 .env
+# Demos de prospectos reales: no se publican sin su permiso
+backend/data/privado/
 .venv/
 __pycache__/
 .pytest_cache/

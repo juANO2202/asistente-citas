@@ -18,6 +18,14 @@ copy ..\.env.example .env   # completar GEMINI_API_KEY (gratis) o ANTHROPIC_API_
 .\.venv\Scripts\uvicorn app.main:app --reload
 ```
 
+## Demos por negocio
+Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). Las demos de prospectos
+reales van en `backend/data/privado/`, carpeta ignorada por git. Con ambos servidores encendidos:
+- `http://localhost:3000/demo`: lista de demos
+- `http://localhost:3000/demo/<slug>`: chat y agenda de un negocio (sin indexar en buscadores)
+
+Roles y permisos: ver [`docs/roles.md`](docs/roles.md).
+
 ## Pruebas
 ```powershell
 cd backend

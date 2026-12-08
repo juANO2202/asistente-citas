@@ -1,0 +1,19 @@
+{
+  "slug": "veterinaria-demo",
+  "nombre": "Veterinaria Patitas",
+  "rubro": "Veterinaria",
+  "descripcion_asistente": "una clínica veterinaria",
+  "saludo": "¡Hola! Soy el asistente de Veterinaria Patitas. Puedo informarte sobre servicios y horarios, o agendar la cita de tu mascota. ¿Cómo te ayudo?",
+  "sugerencias": ["¿Cuánto cuesta la vacunación?", "¿Atienden los sábados?", "Quiero una cita para mi perro"],
+  "info": "Veterinaria Patitas (datos de ejemplo)\nHorario: lunes a viernes de 08:30 a 18:00. Sábados de 09:00 a 13:00. Domingos cerrado.\nServicios y precios:\n- Consulta general: $15\n- Vacunación (por dosis): $12\n- Desparasitación: $8\n- Baño y corte: desde $15\n- Esterilización: consultar según peso, requiere valoración previa\nFormas de pago: efectivo y transferencia.\nCada cita dura 30 minutos.",
+  "duracion_min": 30,
+  "horario": {
+    "0": [["08:30", "18:00"]],
+    "1": [["08:30", "18:00"]],
+    "2": [["08:30", "18:00"]],
+    "3": [["08:30", "18:00"]],
+    "4": [["08:30", "18:00"]],
+    "5": [["09:00", "13:00"]]
+  },
+  "reglas_extra": "Pide el nombre y la especie de la mascota y úsalos en el motivo. No des diagnósticos: en emergencias indica que acudan de inmediato a la clínica."
+}

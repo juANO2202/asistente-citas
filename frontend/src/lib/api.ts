@@ -8,23 +8,31 @@ export type Cita = {
   motivo: string;
 };
 
+export type Negocio = {
+  slug: string;
+  nombre: string;
+  rubro: string;
+  saludo: string;
+  sugerencias: string[];
+};
+
 type RespuestaChat = { respuesta: string; sesion_id: string };
 
-export async function enviarMensaje(
-  mensaje: string,
-  sesionId: string | null,
-): Promise<RespuestaChat> {
-  const res = await fetch(`${API_URL}/chat`, {
+async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${ruta}`, { cache: "no-store", ...init });
+  if (!res.ok) throw new Error(`Error ${res.status}`);
+  return res.json();
+}
+
+export const obtenerNegocios = () => pedir<Negocio[]>("/negocios");
+
+export const obtenerNegocio = (slug: string) => pedir<Negocio>(`/negocios/${encodeURIComponent(slug)}`);
+
+export const obtenerCitas = (slug: string) => pedir<Cita[]>(`/negocios/${encodeURIComponent(slug)}/citas`);
+
+export const enviarMensaje = (slug: string, mensaje: string, sesionId: string | null) =>
+  pedir<RespuestaChat>(`/negocios/${encodeURIComponent(slug)}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mensaje, sesion_id: sesionId }),
   });
-  if (!res.ok) throw new Error(`Error ${res.status}`);
-  return res.json();
-}
-
-export async function obtenerCitas(): Promise<Cita[]> {
-  const res = await fetch(`${API_URL}/citas`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`Error ${res.status}`);
-  return res.json();
-}

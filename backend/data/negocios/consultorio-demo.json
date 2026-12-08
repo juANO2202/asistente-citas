@@ -1,0 +1,19 @@
+{
+  "slug": "consultorio-demo",
+  "nombre": "Consultorio Sonrisa",
+  "rubro": "Consultorio odontológico",
+  "descripcion_asistente": "un consultorio odontológico",
+  "saludo": "Hola, soy el asistente del Consultorio Sonrisa. Puedo contarte precios y horarios, o agendar tu cita. ¿En qué te ayudo?",
+  "sugerencias": ["¿Cuánto cuesta una limpieza?", "¿Qué horarios tienen?", "Quiero agendar una cita"],
+  "info": "Consultorio Sonrisa (datos de ejemplo)\nDirección: Ambato, sector Huachi.\nHorario: lunes a viernes de 09:00 a 17:00. Sábados de 09:00 a 12:00. Domingos cerrado.\nServicios y precios:\n- Consulta y revisión: $15\n- Limpieza dental: $30\n- Blanqueamiento: $90\n- Extracción simple: $35\n- Ortodoncia (control mensual): $40\nFormas de pago: efectivo y transferencia.\nDuración de cada cita: 30 minutos.",
+  "duracion_min": 30,
+  "horario": {
+    "0": [["09:00", "17:00"]],
+    "1": [["09:00", "17:00"]],
+    "2": [["09:00", "17:00"]],
+    "3": [["09:00", "17:00"]],
+    "4": [["09:00", "17:00"]],
+    "5": [["09:00", "12:00"]]
+  },
+  "reglas_extra": "No des consejos médicos ni diagnósticos: ofrece una cita con el odontólogo."
+}

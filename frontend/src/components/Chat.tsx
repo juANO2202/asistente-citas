@@ -6,11 +6,6 @@ import { enviarMensaje } from "@/lib/api";
 
 type Mensaje = { id: number; rol: "usuario" | "asistente"; texto: string; error?: boolean };
 
-const SALUDO =
-  "Hola, soy el asistente del Consultorio Sonrisa. Puedo contarte precios y horarios, o agendar tu cita. ¿En qué te ayudo?";
-
-const SUGERENCIAS = ["¿Cuánto cuesta una limpieza?", "¿Qué horarios tienen?", "Quiero agendar una cita"];
-
 /** Convierte **negrita** del modelo en <strong>, sin HTML arbitrario. */
 function Texto({ texto }: { texto: string }) {
   const partes = texto.split(/(\*\*[^*]+\*\*)/g);
@@ -29,8 +24,16 @@ function Texto({ texto }: { texto: string }) {
   );
 }
 
-export function Chat({ onRespuesta }: { onRespuesta?: () => void }) {
-  const [mensajes, setMensajes] = useState<Mensaje[]>([{ id: 0, rol: "asistente", texto: SALUDO }]);
+type ChatProps = {
+  slug: string;
+  saludo: string;
+  sugerencias: string[];
+  onRespuesta?: () => void;
+};
+
+/** Un chat por negocio: el padre lo remonta (key) al cambiar de negocio. */
+export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
+  const [mensajes, setMensajes] = useState<Mensaje[]>([{ id: 0, rol: "asistente", texto: saludo }]);
   const [entrada, setEntrada] = useState("");
   const [cargando, setCargando] = useState(false);
   const [sesionId, setSesionId] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function Chat({ onRespuesta }: { onRespuesta?: () => void }) {
     setEntrada("");
     setCargando(true);
     try {
-      const r = await enviarMensaje(limpio, sesionId);
+      const r = await enviarMensaje(slug, limpio, sesionId);
       setSesionId(r.sesion_id);
       agregar("asistente", r.respuesta);
       onRespuesta?.();
@@ -124,7 +127,7 @@ export function Chat({ onRespuesta }: { onRespuesta?: () => void }) {
       <div className="border-t border-line p-3 sm:p-4">
         {soloSaludo && (
           <div className="mb-3 flex flex-wrap gap-2">
-            {SUGERENCIAS.map((s) => (
+            {sugerencias.map((s) => (
               <button
                 key={s}
                 type="button"
