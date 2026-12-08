@@ -6,7 +6,7 @@ próximamente, WhatsApp.
 
 ## Stack
 - **Backend:** Python 3.13, FastAPI, agente con tool calling independiente del proveedor (Gemini y Claude), SQLAlchemy, Alembic, PostgreSQL
-- **Frontend:** Next.js 16, React 19, TypeScript 7, Tailwind CSS 4
+- **Frontend:** Next.js 16, React 19, TypeScript 6, Tailwind CSS 4, lucide-react (TypeScript 7 queda pendiente: `typescript-eslint` aún no lo soporta)
 - **Infra:** Docker
 
 ## Ejecutar el backend
@@ -28,7 +28,8 @@ cd backend
 ## Estado
 - [x] Agente base con 3 herramientas (info, disponibilidad, agendar)
 - [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
-- [ ] Chat web en el frontend
+- [x] Landing y chat web con agenda en vivo
+- [ ] Revisar la vista móvil en un dispositivo real
 - [ ] Persistencia en PostgreSQL y multi-negocio
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
