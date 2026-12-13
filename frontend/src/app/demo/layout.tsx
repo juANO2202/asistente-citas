@@ -9,10 +9,10 @@ export const metadata: Metadata = {
 
 export default function DemoLayout({ children }: LayoutProps<"/demo">) {
   return (
-    <div className="min-h-screen bg-surface">
+    <div className="min-h-dvh bg-surface">
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link href="/demo" className="text-sm font-semibold tracking-tight">
+          <Link href="/demo" className="tap text-sm font-semibold tracking-tight">
             Asistente de citas
           </Link>
           <p className="rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent">Demo</p>

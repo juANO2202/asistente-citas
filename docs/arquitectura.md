@@ -54,3 +54,10 @@ Panel del negocio (Next.js) ──► FastAPI
   revocable (no un JWT): cerrar sesión o desactivar una cuenta surte efecto al instante. Roles y permisos en
   `docs/roles.md`; lo que el panel cambia queda en `auditoria`.
 - **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos.
+- **Interfaz en móvil:** las reglas de plataforma viven en `frontend/src/app/globals.css` y se activan por
+  capacidad, no por ancho de pantalla ni por user agent. Con `(pointer: coarse)`: campos de 16 px (si no, iOS
+  hace zoom al enfocarlos) y objetivos táctiles de 44 px; los enlaces que lo necesitan llevan la clase `tap`.
+  Los `:hover` van solo con `(hover: hover)` (Tailwind ya lo hace), así que no quedan pegados tras tocar. Las
+  alturas de pantalla usan `dvh`, no `vh`, para que la barra del navegador no las desborde. `viewport-fit=cover`
+  deja la página llegar a los bordes y los pies fijos se apartan con `env(safe-area-inset-*)`. Las listas con
+  scroll propio llevan `overscroll-contain` para no arrastrar la página.

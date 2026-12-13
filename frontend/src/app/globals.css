@@ -52,6 +52,76 @@ body {
   color: #fff;
 }
 
+/* ---------- Móvil: la capa de plataforma ----------
+ * Sin el resaltado gris del navegador al tocar: cada control tiene su propio :active (ver más abajo).
+ */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Con viewport-fit=cover la página llega hasta los bordes: en horizontal hay que apartarla de la muesca. */
+body {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Los controles no son contenido: sin selección de texto al mantener el dedo ni menú de enlace. */
+button,
+[role="tab"],
+summary {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Sin espera de doble toque para hacer zoom: el clic sale al instante. */
+a,
+button,
+[role="tab"],
+summary,
+label {
+  touch-action: manipulation;
+}
+
+/* Táctil (no por ancho de pantalla): campos de 16 px (si no, iOS hace zoom al enfocar) y objetivos de 44 px. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  button,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]),
+  label:has(> input[type="checkbox"]),
+  .tap {
+    min-height: 2.75rem;
+  }
+
+  .tap {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  input[type="checkbox"] {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  /* Tocar el campo de hora ya abre el selector del teléfono: el icono solo le quita espacio al texto. */
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+
+  /* Al quitar el resaltado del navegador, el toque responde aquí y al instante. */
+  button:not(.press):not(:disabled):active,
+  .tap:active {
+    opacity: 0.6;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

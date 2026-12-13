@@ -41,7 +41,7 @@ export function Agenda({ citas }: { citas: Cita[] }) {
           </p>
         </div>
       ) : (
-        <ul className="scroll-thin flex-1 space-y-2 overflow-y-auto p-4">
+        <ul className="scroll-thin flex-1 space-y-2 overflow-y-auto overscroll-contain p-4">
           {ordenadas.map((c) => (
             <li
               key={`${c.fecha}-${c.hora}`}

@@ -246,7 +246,7 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                   type="button"
                   aria-label={`Quitar el servicio ${s.nombre || i + 1}`}
                   onClick={() => poner("servicios", form.servicios.filter((_, k) => k !== i))}
-                  className="press grid size-10 cursor-pointer place-items-center justify-self-end rounded-full border border-line text-ink-3 hover:border-danger hover:text-danger"
+                  className="press grid size-10 cursor-pointer place-items-center justify-self-end rounded-full pointer-coarse:size-11 border border-line text-ink-3 hover:border-danger hover:text-danger"
                 >
                   <Trash2 className="size-4" aria-hidden />
                 </button>
@@ -287,8 +287,8 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
           </div>
           <ul className="divide-y divide-line rounded-xl border border-line">
             {form.dias.map((d, i) => (
-              <li key={DIAS[i]} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                <label className="flex w-32 cursor-pointer items-center gap-2.5 text-sm font-medium">
+              <li key={DIAS[i]} className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                <label className={`flex cursor-pointer items-center gap-2.5 text-sm font-medium sm:w-32 ${d.abierto ? "w-full" : "w-32"}`}>
                   <input
                     type="checkbox"
                     checked={d.abierto}
@@ -302,15 +302,15 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                 {!d.abierto ? (
                   <span className="text-sm text-ink-3">Cerrado</span>
                 ) : (
-                  <div className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-4 sm:gap-y-2">
                     {d.tramos.map(([a, b], k) => (
-                      <div key={k} className="flex items-center gap-1.5">
+                      <div key={k} className="flex w-full items-center gap-1.5 sm:w-auto">
                         <input
                           type="time"
                           aria-label={`${DIAS[i]}: apertura del tramo ${k + 1}`}
                           value={a}
                           onChange={(e) => ponerDia(i, (x) => ({ ...x, tramos: x.tramos.map((t, n): Tramo => (n === k ? [e.target.value, t[1]] : t)) }))}
-                          className={`${campo} h-9 w-28 px-2.5 text-sm`}
+                          className={`${campo} h-9 min-w-0 flex-1 px-2.5 text-sm sm:w-28 sm:flex-none`}
                         />
                         <span className="text-ink-3">a</span>
                         <input
@@ -318,14 +318,14 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                           aria-label={`${DIAS[i]}: cierre del tramo ${k + 1}`}
                           value={b}
                           onChange={(e) => ponerDia(i, (x) => ({ ...x, tramos: x.tramos.map((t, n): Tramo => (n === k ? [t[0], e.target.value] : t)) }))}
-                          className={`${campo} h-9 w-28 px-2.5 text-sm`}
+                          className={`${campo} h-9 min-w-0 flex-1 px-2.5 text-sm sm:w-28 sm:flex-none`}
                         />
                         {d.tramos.length > 1 && (
                           <button
                             type="button"
                             aria-label={`${DIAS[i]}: quitar el tramo ${k + 1}`}
                             onClick={() => ponerDia(i, (x) => ({ ...x, tramos: x.tramos.filter((_, n) => n !== k) }))}
-                            className="cursor-pointer text-ink-3 hover:text-danger"
+                            className="grid size-7 shrink-0 cursor-pointer place-items-center text-ink-3 hover:text-danger pointer-coarse:size-11"
                           >
                             <Trash2 className="size-3.5" aria-hidden />
                           </button>
@@ -335,10 +335,14 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                     {d.tramos.length < MAX_TRAMOS && (
                       <button
                         type="button"
+                        aria-label={`${DIAS[i]}: agregar otro tramo`}
                         onClick={() => ponerDia(i, (x) => ({ ...x, tramos: [...x.tramos, ["15:00", "18:00"]] }))}
-                        className="cursor-pointer text-xs text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+                        className="press absolute top-3 right-4 grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink-2 hover:border-ink-3 hover:text-ink sm:static sm:inline sm:size-auto sm:rounded-none sm:border-0 sm:text-xs sm:underline-offset-2 sm:hover:underline"
                       >
-                        + otro tramo
+                        <Plus className="size-4 sm:hidden" aria-hidden />
+                        <span className="hidden sm:inline" aria-hidden>
+                          + otro tramo
+                        </span>
                       </button>
                     )}
                   </div>
@@ -382,7 +386,7 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                   type="button"
                   aria-label={`Quitar la pregunta ${i + 1}`}
                   onClick={() => poner("sugerencias", form.sugerencias.filter((_, k) => k !== i))}
-                  className="press grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-line text-ink-3 hover:border-danger hover:text-danger"
+                  className="press grid size-10 shrink-0 cursor-pointer place-items-center rounded-full pointer-coarse:size-11 border border-line text-ink-3 hover:border-danger hover:text-danger"
                 >
                   <Trash2 className="size-4" aria-hidden />
                 </button>
@@ -398,7 +402,7 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
         </Seccion>
       </div>
 
-      <div className="sticky bottom-0 -mx-5 mt-6 border-t border-line bg-surface/95 px-5 py-4 backdrop-blur sm:-mx-8 sm:px-8">
+      <div className="sticky bottom-0 -mx-5 mt-6 border-t border-line bg-surface/95 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur sm:-mx-8 sm:px-8">
         {errores.length > 0 && cambiado && (
           <ul role="alert" className="mb-3 list-inside list-disc rounded-xl border border-danger/20 bg-danger/5 px-3.5 py-2.5 text-sm text-danger">
             {errores.map((e) => (
@@ -427,8 +431,8 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
           </p>
         )}
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-ink-3">{cambiado ? "Tienes cambios sin guardar." : "Todo guardado."}</p>
-          <div className="flex gap-2">
+          <p className={`text-sm text-ink-3 ${cambiado ? "hidden sm:block" : ""}`}>{cambiado ? "Tienes cambios sin guardar." : "Todo guardado."}</p>
+          <div className="ml-auto flex gap-2">
             {cambiado && (
               <button
                 type="button"
@@ -436,7 +440,7 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
                   setForm(original);
                   setError(null);
                 }}
-                className={boton}
+                className={`${boton} whitespace-nowrap`}
               >
                 Descartar
               </button>
@@ -445,7 +449,7 @@ export function NegocioForm({ alSalir }: { alSalir: () => void }) {
               type="button"
               onClick={() => void guardar()}
               disabled={!cambiado || errores.length > 0 || guardando}
-              className="press h-10 cursor-pointer rounded-full bg-accent px-5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3"
+              className="press h-10 cursor-pointer rounded-full bg-accent px-5 text-sm font-medium whitespace-nowrap text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3"
             >
               {guardando ? "Guardando…" : "Guardar cambios"}
             </button>

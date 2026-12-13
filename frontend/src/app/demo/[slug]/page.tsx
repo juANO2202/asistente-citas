@@ -13,7 +13,7 @@ export default function PaginaDemo({ params }: PageProps<"/demo/[slug]">) {
     <>
       <Link
         href="/demo"
-        className="mb-5 inline-flex items-center gap-2 text-sm text-ink-2 transition-colors duration-200 hover:text-ink"
+        className="tap mb-5 inline-flex items-center gap-2 text-sm text-ink-2 transition-colors duration-200 hover:text-ink"
       >
         <ArrowLeft className="size-4" aria-hidden />
         Todas las demos
