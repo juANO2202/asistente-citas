@@ -11,7 +11,7 @@ Cliente (web / WhatsApp)
         │              ├─ agendar_cita
         │              └─ derivar_a_persona
         ▼
-   PostgreSQL (negocios, citas, conversaciones)
+   PostgreSQL (negocios, citas, conversaciones, usuarios, sesiones, auditoría)
 
 Panel del negocio (Next.js) ──► FastAPI
 ```
@@ -36,4 +36,7 @@ Panel del negocio (Next.js) ──► FastAPI
   desde el texto. Si dos peticiones escriben a la vez en una conversación, la segunda recibe 409.
 - **Estados:** una cita es `por_confirmar`, `confirmada` o `cancelada`. Una conversación es `ia` o
   `derivada`; derivada significa que espera a una persona y el asistente no vuelve a responder.
+- **Acceso:** el chat público no pide sesión; todo lo de `/panel` sí. Se usa una cookie de sesión opaca y
+  revocable (no un JWT): cerrar sesión o desactivar una cuenta surte efecto al instante. Roles y permisos en
+  `docs/roles.md`; lo que el panel cambia queda en `auditoria`.
 - **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos.

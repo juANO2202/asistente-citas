@@ -22,6 +22,7 @@ from app.db import Base
 
 # JSONB en PostgreSQL; JSON genérico en otros motores (las pruebas usan SQLite).
 ESTADOS_CITA = ("por_confirmar", "confirmada", "cancelada")
+ROLES = ("personal", "admin", "superadmin")
 
 # none_as_null: un valor None se guarda como NULL de SQL y no como el JSON `null`.
 JSON_FLEXIBLE = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
@@ -120,3 +121,56 @@ class MensajeDB(Base):
     # Turno original del proveedor, solo si hace falta reenviarlo tal cual (firmas de Gemini).
     crudo: Mapped[dict | None] = mapped_column(JSON_FLEXIBLE, default=None)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UsuarioDB(Base):
+    """Persona que entra al panel: personal o administrador de un negocio, o superadmin."""
+
+    __tablename__ = "usuarios"
+    __table_args__ = (
+        CheckConstraint("rol in ('personal', 'admin', 'superadmin')", name="ck_usuario_rol"),
+        # El personal y el admin pertenecen a un negocio; el superadmin a ninguno.
+        CheckConstraint(
+            "(rol = 'superadmin') = (negocio_slug is null)", name="ck_usuario_negocio_segun_rol"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negocio_slug: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("negocios.slug", ondelete="CASCADE")
+    )
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # siempre en minúsculas
+    nombre: Mapped[str] = mapped_column(String(120))
+    rol: Mapped[str] = mapped_column(String(12))
+    clave_hash: Mapped[str] = mapped_column(String(255))  # argon2; nunca la clave en claro
+    activo: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    intentos_fallidos: Mapped[int] = mapped_column(default=0, server_default="0")
+    bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class SesionDB(Base):
+    """Sesión de panel. Se guarda el hash del token: filtrar la tabla no entrega sesiones."""
+
+    __tablename__ = "sesiones"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 en hex
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"))
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AuditoriaDB(Base):
+    """Quién hizo qué: cambios de estado de citas, y más adelante precios y lecturas."""
+
+    __tablename__ = "auditoria"
+    __table_args__ = (Index("ix_auditoria_negocio_fecha", "negocio_slug", "creada_en"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negocio_slug: Mapped[str | None] = mapped_column(String(64))
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
+    accion: Mapped[str] = mapped_column(String(40))  # p. ej. "cita.cancelar"
+    objeto: Mapped[str] = mapped_column(String(40))  # p. ej. "cita:25"
+    detalle: Mapped[dict | None] = mapped_column(JSON_FLEXIBLE, default=None)
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

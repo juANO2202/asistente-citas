@@ -38,3 +38,60 @@ export const enviarMensaje = (slug: string, mensaje: string, sesionId: string | 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mensaje, sesion_id: sesionId }),
   });
+
+// ---- Panel del negocio (requiere sesión: la cookie la pone el servidor, el JS nunca la ve) ----
+
+export type EstadoCitaPanel = EstadoCita | "cancelada";
+
+export type CitaPanel = {
+  id: number;
+  nombre: string;
+  telefono: string;
+  fecha: string;
+  hora: string;
+  motivo: string;
+  estado: EstadoCitaPanel;
+};
+
+export type Usuario = {
+  email: string;
+  nombre: string;
+  rol: "personal" | "admin" | "superadmin";
+  negocio_slug: string | null;
+};
+
+export class ErrorApi extends Error {
+  constructor(
+    readonly estado: number,
+    mensaje: string,
+  ) {
+    super(mensaje);
+  }
+}
+
+async function pedirConSesion<T>(ruta: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${ruta}`, {
+    cache: "no-store",
+    credentials: "include",
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!res.ok) {
+    const cuerpo = await res.json().catch(() => null);
+    throw new ErrorApi(res.status, typeof cuerpo?.detail === "string" ? cuerpo.detail : `Error ${res.status}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+export const iniciarSesion = (email: string, clave: string) =>
+  pedirConSesion<Usuario>("/auth/login", { method: "POST", body: JSON.stringify({ email, clave }) });
+
+export const cerrarSesion = () => pedirConSesion<void>("/auth/logout", { method: "POST" });
+
+export const quienSoy = () => pedirConSesion<Usuario>("/auth/yo");
+
+export const citasDelPanel = (incluirCanceladas: boolean) =>
+  pedirConSesion<CitaPanel[]>(`/panel/citas?incluir_canceladas=${incluirCanceladas}`);
+
+export const cambiarEstadoCita = (id: number, estado: EstadoCitaPanel) =>
+  pedirConSesion<CitaPanel>(`/panel/citas/${id}/estado`, { method: "POST", body: JSON.stringify({ estado }) });

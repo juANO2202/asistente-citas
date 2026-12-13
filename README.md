@@ -20,6 +20,19 @@ docker compose -f ..\docker-compose.yml up -d db   # PostgreSQL
 .\.venv\Scripts\uvicorn app.main:app --reload     # al arrancar carga los negocios que falten
 ```
 
+## Panel del negocio
+`http://localhost:3000/panel`: el personal o el administrador inicia sesión y ve las citas de **su** negocio con
+teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `auditoria`.
+- **Cuentas reales:** `python -m app.crear_usuario --email ... --nombre ... --rol admin --negocio <slug>` (la clave
+  se pide por teclado, mínimo 10 caracteres).
+- **Cuentas de demostración (solo desarrollo):** copia `backend/data/usuarios-demo.ejemplo.json` a
+  `backend/data/usuarios-demo.json` (ignorado por git), cambia las claves y pon `ENTORNO=desarrollo` en `backend/.env`.
+  Al arrancar, el servidor crea las que falten. Con `ENTORNO=produccion` (el valor por defecto) no se crea ninguna.
+- **Seguridad:** claves con argon2; sesión en una cookie `HttpOnly` (se guarda solo el hash del token, vence a
+  las 12 h); 5 claves erróneas bloquean la cuenta 15 minutos; el negocio sale siempre de la cuenta, nunca de la
+  URL; los POST de otros orígenes se rechazan. En producción la cookie exige HTTPS, y el frontend y la API deben
+  compartir dominio (por ejemplo `app.tudominio.com` y `api.tudominio.com`).
+
 ## Base de datos
 - Las tablas se manejan con Alembic (`backend/alembic/versions/`). Tras cambiar `app/modelos.py`:
   `alembic revision --autogenerate -m "descripcion"` y revisar el archivo generado.
@@ -60,7 +73,9 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
 - [x] Persistir los historiales de chat
 - [x] Estados de cita (por confirmar, confirmada, cancelada) y derivación de conversaciones a una persona
-- [ ] Inicio de sesión del negocio (hoy nadie puede confirmar citas ni responder conversaciones derivadas desde la web)
+- [x] Inicio de sesión del negocio y agenda del panel (confirmar, cancelar, reactivar citas)
+- [ ] Bandeja de conversaciones derivadas: leer y responder como persona
+- [ ] Panel del dueño: editar servicios, precios y horarios; métricas
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
 - [ ] Panel del negocio

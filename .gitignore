@@ -8,3 +8,5 @@ __pycache__/
 node_modules/
 .next/
 *.pyc
+# Cuentas de demostración locales (con claves): nunca se suben
+backend/data/usuarios-demo.json

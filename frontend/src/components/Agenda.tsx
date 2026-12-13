@@ -6,7 +6,7 @@ const ESTADOS: Record<EstadoCita, { texto: string; clases: string }> = {
   confirmada: { texto: "Confirmada", clases: "bg-accent-soft text-accent" },
 };
 
-function formatearFecha(fecha: string): string {
+export function formatearFecha(fecha: string): string {
   // Fecha fija (AAAA-MM-DD): se interpreta en UTC para evitar desfases por zona horaria.
   return new Date(`${fecha}T00:00:00Z`).toLocaleDateString("es-EC", {
     weekday: "short",
