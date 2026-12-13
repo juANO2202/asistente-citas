@@ -660,3 +660,36 @@ def test_un_negocio_sin_numero_vinculado_no_puede_responder_por_whatsapp(wa, mon
         s.commit()
     r = wa.http.post(f"/panel/conversaciones/{cid}/mensajes", json={"texto": "Hola"})
     assert r.status_code == 502 and "no tiene WhatsApp" in r.json()["detail"]
+
+
+# ---------- avisos de entrega ----------
+
+
+def _estado(estado="failed", **extra):
+    valor = {"messaging_product": "whatsapp", "metadata": {"phone_number_id": NUMERO_ID}}
+    valor["statuses"] = [{"id": "wamid.X", "status": estado, "recipient_id": CLIENTE, **extra}]
+    return {"entry": [{"changes": [{"field": "messages", "value": valor}]}]}
+
+
+def test_un_aviso_de_entrega_fallida_se_lee_sin_numeros_ni_textos():
+    fallo = _estado(errors=[{"code": 131047, "title": "Re-engagement message", "message": "x"}])
+    assert whatsapp.leer_estados(fallo) == [("failed", 131047, "Re-engagement message")]
+    assert whatsapp.leer_estados(_estado("delivered")) == [("delivered", None, None)]
+
+
+def test_los_avisos_de_estado_mal_formados_se_ignoran():
+    for basura in (
+        None,
+        [],
+        {},
+        {"entry": [{"changes": [{"value": {"statuses": [None, {}, 3]}}]}]},
+    ):
+        assert whatsapp.leer_estados(basura) == []
+
+
+def test_una_entrega_fallida_queda_en_el_registro_sin_el_numero_del_cliente(wa, caplog):
+    caplog.set_level("WARNING", logger="whatsapp")
+    fallo = _estado(errors=[{"code": 131030, "title": "Recipient not in allowed list"}])
+    assert _mandar(wa, fallo).status_code == 200
+    assert "131030" in caplog.text and "allowed list" in caplog.text
+    assert CLIENTE not in caplog.text
