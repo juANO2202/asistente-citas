@@ -28,6 +28,11 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
 - **Cuentas de demostración (solo desarrollo):** copia `backend/data/usuarios-demo.ejemplo.json` a
   `backend/data/usuarios-demo.json` (ignorado por git), cambia las claves y pon `ENTORNO=desarrollo` en `backend/.env`.
   Al arrancar, el servidor crea las que falten. Con `ENTORNO=produccion` (el valor por defecto) no se crea ninguna.
+- **Conversaciones:** la pestaña "Conversaciones" del panel es la bandeja de las que el asistente derivó. El
+  personal las lee, responde (el cliente ve la respuesta en su chat, que consulta cada 4 s) y las marca como
+  resueltas; entonces el asistente vuelve a atender si el cliente escribe, con lo que dijo el personal como
+  contexto. Leer, responder y resolver quedan en `auditoria` (sin copiar el texto del cliente). Hay un
+  límite de 1000 caracteres por respuesta.
 - **Seguridad:** claves con argon2; sesión en una cookie `HttpOnly` (se guarda solo el hash del token, vence a
   las 12 h); 5 claves erróneas bloquean la cuenta 15 minutos; el negocio sale siempre de la cuenta, nunca de la
   URL; los POST de otros orígenes se rechazan. En producción la cookie exige HTTPS, y el frontend y la API deben
@@ -43,7 +48,8 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
 - Las citas que agenda el asistente nacen `por_confirmar`; solo el personal las confirma o cancela. El estado
   lo fija el servidor: el modelo no puede decidirlo.
 - Si el cliente pide hablar con una persona, hay una queja o una urgencia, el asistente usa
-  `derivar_a_persona`: la conversación queda `derivada` y el asistente deja de responder.
+  `derivar_a_persona`: la conversación queda `derivada` y el asistente deja de responder hasta que una persona
+  la resuelva.
 - Las conversaciones (`conversaciones` y `mensajes`) se guardan completas, con las llamadas a herramientas, y
   sobreviven a un reinicio del servidor. Los `sesion_id` los genera el servidor: uno desconocido, o de otro
   negocio, abre una conversación nueva.
@@ -74,7 +80,7 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Persistir los historiales de chat
 - [x] Estados de cita (por confirmar, confirmada, cancelada) y derivación de conversaciones a una persona
 - [x] Inicio de sesión del negocio y agenda del panel (confirmar, cancelar, reactivar citas)
-- [ ] Bandeja de conversaciones derivadas: leer y responder como persona
+- [x] Bandeja de conversaciones derivadas: leer, responder como persona y resolver
 - [ ] Panel del dueño: editar servicios, precios y horarios; métricas
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API

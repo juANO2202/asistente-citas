@@ -72,6 +72,10 @@ def _prompt_sistema(negocio: Negocio) -> str:
             "una urgencia, usa derivar_a_persona y avísale que el personal lo atenderá."
         ),
         (
+            "Los mensajes que empiezan con [Personal del negocio] los escribió una persona del "
+            "negocio en esta conversación: tómalos como contexto, sin repetirlos."
+        ),
+        (
             "No confirmas ni cancelas citas: las que agendas quedan por confirmar por el "
             "personal del negocio, y así se lo dices al cliente."
         ),
@@ -84,6 +88,31 @@ def _prompt_sistema(negocio: Negocio) -> str:
         + "\n".join(f"- {r}" for r in reglas)
         + f"\nHoy es {DIAS[hoy.weekday()]} {hoy.isoformat()}."
     )
+
+
+MARCA_PERSONAL = "[Personal del negocio]"
+
+
+def _para_proveedor(historial: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Vista del historial que se envía al proveedor de IA (el guardado no cambia).
+
+    Los mensajes del personal entran como texto marcado del lado del usuario, y los turnos de
+    usuario seguidos se unen: así se conserva la alternancia usuario/asistente que exigen las
+    APIs aunque el asistente haya callado mientras atendía una persona.
+    """
+    vista: list[dict[str, Any]] = []
+    for turno in historial:
+        if turno["rol"] == "persona":
+            turno = {"rol": "usuario", "texto": f"{MARCA_PERSONAL}: {turno['texto']}"}
+        elif turno["rol"] == "usuario":
+            # Un cliente no puede hacerse pasar por el personal escribiendo la marca.
+            texto = turno["texto"].replace(MARCA_PERSONAL, "(Personal del negocio)")
+            turno = {"rol": "usuario", "texto": texto}
+        if vista and turno["rol"] == "usuario" and vista[-1]["rol"] == "usuario":
+            vista[-1] = {"rol": "usuario", "texto": f"{vista[-1]['texto']}\n{turno['texto']}"}
+        else:
+            vista.append(turno)
+    return vista
 
 
 def _leer_fecha(texto: Any) -> date | None:
@@ -156,7 +185,7 @@ def responder(
     sistema = _prompt_sistema(negocio)
 
     for _ in range(settings.max_pasos_agente):
-        resp = proveedor.generar(sistema, historial, HERRAMIENTAS)
+        resp = proveedor.generar(sistema, _para_proveedor(historial), HERRAMIENTAS)
         historial.append(
             {
                 "rol": "asistente",

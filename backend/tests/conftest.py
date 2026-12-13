@@ -18,10 +18,11 @@ from sqlalchemy.pool import StaticPool
 
 from app import modelos  # noqa: F401  (registra las tablas)
 from app.auth import obtener_cuentas
+from app.bandeja import Bandeja
 from app.config import settings
 from app.cuentas import Cuentas
 from app.db import Base
-from app.main import app, obtener_repositorio
+from app.main import app, obtener_bandeja, obtener_repositorio
 from app.negocio import leer_jsons
 from app.repositorio import Repositorio
 
@@ -69,8 +70,14 @@ def entorno_de_desarrollo(monkeypatch):
 
 
 @pytest.fixture
-def cliente(repo, cuentas):
+def bandeja(repo):
+    return Bandeja(repo._fabrica)
+
+
+@pytest.fixture
+def cliente(repo, cuentas, bandeja):
     app.dependency_overrides[obtener_repositorio] = lambda: repo
+    app.dependency_overrides[obtener_bandeja] = lambda: bandeja
     app.dependency_overrides[obtener_cuentas] = lambda: cuentas
     yield TestClient(app)
     app.dependency_overrides.clear()

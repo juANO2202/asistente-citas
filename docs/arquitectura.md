@@ -34,8 +34,15 @@ Panel del negocio (Next.js) ──► FastAPI
 - **Conversaciones en la base:** cada turno del historial neutral es una fila de `mensajes`. Solo el turno
   original de Gemini (con sus firmas de razonamiento) se guarda aparte, en `crudo`; Claude se reconstruye
   desde el texto. Si dos peticiones escriben a la vez en una conversación, la segunda recibe 409.
-- **Estados:** una cita es `por_confirmar`, `confirmada` o `cancelada`. Una conversación es `ia` o
-  `derivada`; derivada significa que espera a una persona y el asistente no vuelve a responder.
+- **Estados:** una cita es `por_confirmar`, `confirmada` o `cancelada`. Una conversación es `ia`,
+  `derivada` o `resuelta`. Derivada: espera a una persona y el asistente calla. Resuelta: una persona la cerró
+  y el asistente vuelve a atender si el cliente escribe; si deriva otra vez, se limpia lo de "resuelta".
+- **Mensajes del personal:** son turnos con rol `persona` y `autor_id`. Al asistente le llegan como texto
+  marcado `[Personal del negocio]` dentro del turno del usuario (las APIs de IA no admiten un tercer rol), y la
+  marca se neutraliza si la escribe un cliente. El cliente no ve el nombre de quien respondió.
+- **Respuestas al cliente:** el chat consulta `GET /negocios/{slug}/chat/{sesion_id}/novedades` cada 4 s mientras
+  la conversación está derivada. El `sesion_id` aleatorio hace de llave; el cliente manda de vuelta el último
+  turno recibido, así cada respuesta llega una sola vez. Más adelante, WhatsApp reemplaza esta consulta.
 - **Acceso:** el chat público no pide sesión; todo lo de `/panel` sí. Se usa una cookie de sesión opaca y
   revocable (no un JWT): cerrar sesión o desactivar una cuenta surte efecto al instante. Roles y permisos en
   `docs/roles.md`; lo que el panel cambia queda en `auditoria`.
