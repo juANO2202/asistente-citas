@@ -234,7 +234,7 @@ function Conversacion({
   const abierta = detalle.estado === "derivada";
 
   return (
-    <section className="flex max-h-[calc(100vh-10rem)] min-h-[24rem] flex-col rounded-2xl border border-line bg-white">
+    <section className="flex max-h-[calc(100dvh-10rem)] min-h-[24rem] flex-col rounded-2xl border border-line bg-white">
       <header className="flex items-start justify-between gap-3 border-b border-line p-4">
         <div className="min-w-0">
           <button
@@ -263,7 +263,7 @@ function Conversacion({
         )}
       </header>
 
-      <div ref={listaRef} className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
+      <div ref={listaRef} className="scroll-thin flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
         {detalle.mensajes.map((m) => {
           const mio = m.rol === "persona";
           return (

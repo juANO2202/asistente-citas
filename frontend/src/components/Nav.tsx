@@ -7,7 +7,7 @@ export function Nav() {
   return (
     <header className="sticky top-0 z-50 border-b border-line/70 bg-white/75 backdrop-blur-xl backdrop-saturate-150">
       <nav aria-label="Principal" className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
-        <a href="#" className="text-[15px] font-semibold tracking-tight">
+        <a href="#" className="tap text-[15px] font-semibold tracking-tight">
           Asistente de citas
         </a>
 
@@ -23,7 +23,7 @@ export function Nav() {
           ))}
           <a
             href="#demo"
-            className="press ml-1 rounded-full bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/85"
+            className="press tap ml-1 rounded-full bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/85"
           >
             Probar la demo
           </a>

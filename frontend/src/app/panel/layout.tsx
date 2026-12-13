@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function PanelLayout({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-surface">{children}</div>;
+  return <div className="min-h-dvh bg-surface">{children}</div>;
 }

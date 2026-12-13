@@ -143,7 +143,7 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
         role="log"
         aria-live="polite"
         aria-label="Conversación con el asistente"
-        className="scroll-thin flex-1 space-y-3 overflow-y-auto px-4 py-5 sm:px-6"
+        className="scroll-thin flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"
       >
         {mensajes.map((m) => (
           <div key={m.id} className={`msg-in flex ${m.rol === "usuario" ? "justify-end" : "justify-start"}`}>

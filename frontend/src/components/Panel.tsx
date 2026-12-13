@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, LogOut, Phone, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ErrorApi,
   cambiarEstadoCita,
@@ -54,7 +54,7 @@ function Acceso({ alEntrar }: { alEntrar: (u: Usuario) => void }) {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center px-5">
+    <main className="grid min-h-dvh place-items-center px-5">
       <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-3xl border border-line bg-white p-7">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Panel del negocio</h1>
@@ -271,6 +271,23 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
     };
   }, []);
 
+  // En pantallas angostas las pestañas no caben: se desplazan, y un degradado en el borde avisa que hay más.
+  const pestanasRef = useRef<HTMLDivElement>(null);
+  const [hayMasPestanas, setHayMasPestanas] = useState(false);
+  const medirPestanas = useCallback(() => {
+    const el = pestanasRef.current;
+    if (el) setHayMasPestanas(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+  useEffect(() => {
+    const el = pestanasRef.current;
+    if (!el) return;
+    // Observa el contenedor y cada pestaña: el contador de "Conversaciones" cambia su ancho.
+    const observador = new ResizeObserver(medirPestanas);
+    observador.observe(el);
+    el.querySelectorAll('[role="tab"]').forEach((pestana) => observador.observe(pestana));
+    return () => observador.disconnect();
+  }, [medirPestanas]);
+
   async function salir() {
     await cerrarSesion().catch(() => {});
     alSalir();
@@ -282,7 +299,7 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
       role="tab"
       aria-selected={vista === v}
       onClick={() => setVista(v)}
-      className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-1 py-3 text-sm transition-colors duration-200 ${
+      className={`-mb-px inline-flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-1 py-3 text-sm whitespace-nowrap transition-colors duration-200 ${
         vista === v ? "border-accent font-medium text-ink" : "border-transparent text-ink-2 hover:text-ink"
       }`}
     >
@@ -312,7 +329,21 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
             </button>
           </div>
         </div>
-        <div role="tablist" aria-label="Secciones" className="scroll-thin mx-auto flex max-w-5xl gap-6 overflow-x-auto px-5 sm:px-8">
+        <div
+          ref={pestanasRef}
+          onScroll={medirPestanas}
+          role="tablist"
+          aria-label="Secciones"
+          style={
+            hayMasPestanas
+              ? {
+                  maskImage: "linear-gradient(to right, #000 calc(100% - 2.5rem), transparent)",
+                  WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 2.5rem), transparent)",
+                }
+              : undefined
+          }
+          className="scroll-thin mx-auto flex max-w-5xl gap-5 overflow-x-auto overscroll-x-contain px-5 sm:gap-6 sm:px-8"
+        >
           {esAdmin && pestana("resumen", "Resumen")}
           {pestana("citas", "Citas")}
           {pestana("conversaciones", "Conversaciones", esperando)}
@@ -338,7 +369,7 @@ export function Panel() {
 
   const salir = useCallback(() => setUsuario(null), []);
 
-  if (usuario === undefined) return <p className="grid min-h-screen place-items-center text-sm text-ink-2">Cargando…</p>;
+  if (usuario === undefined) return <p className="grid min-h-dvh place-items-center text-sm text-ink-2">Cargando…</p>;
   if (usuario === null) return <Acceso alEntrar={setUsuario} />;
   return <Interior usuario={usuario} alSalir={salir} />;
 }

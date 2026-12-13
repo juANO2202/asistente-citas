@@ -85,7 +85,8 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Agente base con 4 herramientas (info, disponibilidad, agendar, derivar a una persona)
 - [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
 - [x] Landing y chat web con agenda en vivo
-- [ ] Revisar la vista móvil en un dispositivo real
+- [x] Revisión de la vista móvil (emulada: objetivos táctiles, zoom de iOS, alturas, panel)
+- [ ] Probar en un teléfono real: teclado, barra del navegador, muesca y retroceso táctil
 - [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
 - [x] Persistir los historiales de chat
 - [x] Estados de cita (por confirmar, confirmada, cancelada) y derivación de conversaciones a una persona
