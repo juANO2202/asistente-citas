@@ -53,7 +53,16 @@ Panel del negocio (Next.js) ──► FastAPI
 - **Acceso:** el chat público no pide sesión; todo lo de `/panel` sí. Se usa una cookie de sesión opaca y
   revocable (no un JWT): cerrar sesión o desactivar una cuenta surte efecto al instante. Roles y permisos en
   `docs/roles.md`; lo que el panel cambia queda en `auditoria`.
-- **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos.
+- **WhatsApp:** el webhook (`app/canal_whatsapp.py`) solo verifica la firma, anota el mensaje y responde 200; la
+  atención corre en segundo plano porque Meta reintenta lo que tarda. La lógica de atender un mensaje
+  (`app/atencion.py`) es la misma que usa el chat web, así que el asistente, las herramientas y la derivación
+  no se duplican. El token de acceso vive en el entorno, nunca en la base; la base solo sabe qué número es de
+  qué negocio. Los mensajes del mismo contacto se atienden de uno en uno (un candado por contacto): si no, dos
+  mensajes seguidos leerían el mismo historial. Si aun así hay un conflicto de escritura no se reintenta: la IA
+  ya pudo agendar algo y repetirla duplicaría la cita.
+- **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos. En WhatsApp además se guarda
+  el número del cliente y el nombre de su perfil; los mensajes pasan por el proveedor de IA, así que en
+  producción hace falta un plan de pago (ver arriba).
 - **Interfaz en móvil:** las reglas de plataforma viven en `frontend/src/app/globals.css` y se activan por
   capacidad, no por ancho de pantalla ni por user agent. Con `(pointer: coarse)`: campos de 16 px (si no, iOS
   hace zoom al enfocarlos) y objetivos táctiles de 44 px; los enlaces que lo necesitan llevan la clase `tap`.

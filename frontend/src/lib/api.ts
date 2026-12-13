@@ -127,6 +127,9 @@ export type ConversacionResumen = {
   actualizada_en: string;
   vista_previa: string;
   mensajes: number;
+  canal: "web" | "whatsapp";
+  contacto: string | null; // en WhatsApp: el número del cliente, solo dígitos
+  contacto_nombre: string | null;
 };
 
 export type MensajeConversacion = {
@@ -144,6 +147,9 @@ export type ConversacionDetalle = {
   derivada_en: string | null;
   resuelta_en: string | null;
   mensajes: MensajeConversacion[];
+  canal: "web" | "whatsapp";
+  contacto: string | null;
+  contacto_nombre: string | null;
 };
 
 export const conversacionesDelPanel = (estado: "derivada" | "resuelta") =>

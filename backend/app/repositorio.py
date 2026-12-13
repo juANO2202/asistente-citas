@@ -5,15 +5,23 @@ Cada método abre una sesión corta, así no queda ninguna transacción abierta 
 agente espera al proveedor de IA.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import metricas
-from app.modelos import ESTADOS_CITA, CitaDB, ConversacionDB, MensajeDB, NegocioDB
+from app.modelos import (
+    ESTADOS_CITA,
+    CanalWhatsappDB,
+    CitaDB,
+    ConversacionDB,
+    MensajeDB,
+    NegocioDB,
+    WhatsappRecibidoDB,
+)
 from app.negocio import Cita, Negocio, desde_json
 from app.proveedores import crudo_a_json, crudo_desde_json
 from app.proveedores.base import Llamada, Resultado
@@ -228,8 +236,13 @@ class Repositorio:
         turnos: list[dict[str, Any]],
         desde: int,
         derivar_motivo: str | None = None,
+        canal: str = "web",
+        contacto: str | None = None,
+        contacto_nombre: str | None = None,
     ) -> None:
         """Agrega los turnos nuevos al final de la conversación, creándola si hace falta.
+
+        `canal`, `contacto` y `contacto_nombre` solo se usan al crearla.
 
         Con `derivar_motivo` la conversación pasa a "derivada": espera a una persona.
 
@@ -245,7 +258,13 @@ class Repositorio:
             if conv is None:
                 if desde != 0:
                     raise ConflictoConversacion
-                conv = ConversacionDB(id=sesion_id, negocio_slug=slug)
+                conv = ConversacionDB(
+                    id=sesion_id,
+                    negocio_slug=slug,
+                    canal=canal,
+                    contacto=contacto,
+                    contacto_nombre=(contacto_nombre or "")[:120] or None,
+                )
                 sesion.add(conv)
                 try:
                     sesion.flush()  # falla si ese id ya es de la conversación de otro negocio
@@ -272,3 +291,95 @@ class Repositorio:
             except IntegrityError as error:
                 sesion.rollback()
                 raise ConflictoConversacion from error
+
+    # ---- WhatsApp ----
+
+    def vincular_whatsapp(self, slug: str, phone_number_id: str) -> None:
+        """Asocia el número de WhatsApp Business (su id en Meta) a un negocio."""
+        phone_number_id = phone_number_id.strip()
+        if not phone_number_id.isdigit() or len(phone_number_id) > 32:
+            raise ValueError("El id del número debe ser solo dígitos (se ve en Meta)")
+        with self._fabrica() as sesion:
+            if sesion.get(NegocioDB, slug) is None:
+                raise ValueError(f"No existe el negocio {slug!r}")
+            ocupado = sesion.get(CanalWhatsappDB, phone_number_id)
+            if ocupado is not None and ocupado.negocio_slug != slug:
+                raise ValueError(f"Ese número ya está vinculado a {ocupado.negocio_slug!r}")
+            # Un negocio tiene un solo número: vincular otro reemplaza el anterior.
+            sesion.execute(delete(CanalWhatsappDB).where(CanalWhatsappDB.negocio_slug == slug))
+            sesion.add(CanalWhatsappDB(phone_number_id=phone_number_id, negocio_slug=slug))
+            sesion.commit()
+
+    def negocio_de_whatsapp(self, phone_number_id: str) -> Negocio | None:
+        with self._fabrica() as sesion:
+            canal = sesion.get(CanalWhatsappDB, phone_number_id)
+            fila = sesion.get(NegocioDB, canal.negocio_slug) if canal else None
+            return _a_negocio(fila) if fila else None
+
+    def numero_de_whatsapp(self, slug: str) -> str | None:
+        """El id del número de WhatsApp del negocio, o None si no tiene."""
+        with self._fabrica() as sesion:
+            return sesion.scalar(
+                select(CanalWhatsappDB.phone_number_id).where(CanalWhatsappDB.negocio_slug == slug)
+            )
+
+    def conversacion_de_contacto(
+        self, slug: str, contacto: str, ventana: timedelta, ahora: datetime | None = None
+    ) -> str | None:
+        """La conversación de WhatsApp en curso de ese contacto, si hay una.
+
+        Está en curso si espera a una persona (sigue siendo suya sin importar cuánto pase) o si
+        hubo actividad dentro de la ventana. Pasada la ventana, el cliente empieza una nueva:
+        así el historial que se manda a la IA no crece sin límite.
+        """
+        limite = (ahora or datetime.now(UTC)) - ventana
+        with self._fabrica() as sesion:
+            return sesion.scalar(
+                select(ConversacionDB.id)
+                .where(
+                    ConversacionDB.negocio_slug == slug,
+                    ConversacionDB.canal == "whatsapp",
+                    ConversacionDB.contacto == contacto,
+                    (ConversacionDB.estado == "derivada")
+                    | (ConversacionDB.actualizada_en >= limite),
+                )
+                .order_by(ConversacionDB.actualizada_en.desc())
+                .limit(1)
+            )
+
+    def registrar_recibido(self, mensaje_id: str, slug: str, contacto: str) -> bool:
+        """Anota un mensaje entrante. False si ya estaba: Meta reintentó el mismo aviso."""
+        with self._fabrica() as sesion:
+            sesion.add(
+                WhatsappRecibidoDB(
+                    mensaje_id=mensaje_id[:128], negocio_slug=slug, contacto=contacto
+                )
+            )
+            try:
+                sesion.commit()
+            except IntegrityError:
+                sesion.rollback()
+                return False
+            return True
+
+    def cerrar_recibido(self, mensaje_id: str, estado: str, error: str | None = None) -> None:
+        with self._fabrica() as sesion:
+            fila = sesion.get(WhatsappRecibidoDB, mensaje_id[:128])
+            if fila is not None:
+                fila.estado = estado
+                fila.error = (error or "")[:300] or None
+                sesion.commit()
+
+    def recibidos_desde(self, slug: str, contacto: str, desde: datetime) -> int:
+        """Cuántos mensajes mandó ese contacto desde `desde` (para frenar abusos)."""
+        with self._fabrica() as sesion:
+            return (
+                sesion.scalar(
+                    select(func.count()).where(
+                        WhatsappRecibidoDB.negocio_slug == slug,
+                        WhatsappRecibidoDB.contacto == contacto,
+                        WhatsappRecibidoDB.creado_en >= desde,
+                    )
+                )
+                or 0
+            )

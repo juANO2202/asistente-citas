@@ -319,7 +319,7 @@ def test_con_una_persona_conversando_el_chat_no_repite_el_aviso(cliente, cuentas
 
 
 def test_tras_resolver_el_asistente_vuelve_a_atender(cliente, cuentas, repo, monkeypatch):
-    from app import main
+    from app import atencion
 
     _derivada(repo)
     _entrar(cliente, cuentas)
@@ -328,11 +328,11 @@ def test_tras_resolver_el_asistente_vuelve_a_atender(cliente, cuentas, repo, mon
 
     vistos = []
 
-    def falso(historial, agenda, negocio, derivar=None):
+    def falso(historial, agenda, negocio, derivar=None, **_):
         vistos.append([t["rol"] for t in historial])
         return "Dime"
 
-    monkeypatch.setattr(main, "responder", falso)
+    monkeypatch.setattr(atencion, "responder", falso)
     r = cliente.post(
         f"/negocios/{NEGOCIO}/chat", json={"mensaje": "una duda más", "sesion_id": "c1"}
     )

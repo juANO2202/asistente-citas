@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.auth import AdminDep, CuentasDep, UsuarioNegocioDep, verificar_origen
-from app.bandeja import TEXTO_MAX, EstadoIncorrecto, NoEncontrada
+from app.bandeja import TEXTO_MAX, EnvioFallido, EstadoIncorrecto, NoEncontrada, VentanaCerrada
 from app.edicion import NegocioEdicion, diferencias, vista
 from app.main_deps import BandejaDep, RepoDep
 from app.repositorio import ConflictoConversacion
@@ -74,6 +74,9 @@ class ConversacionResumen(BaseModel):
     actualizada_en: datetime
     vista_previa: str
     mensajes: int
+    canal: Literal["web", "whatsapp"] = "web"
+    contacto: str | None = None
+    contacto_nombre: str | None = None
 
 
 class MensajeOut(BaseModel):
@@ -91,6 +94,9 @@ class ConversacionDetalle(BaseModel):
     derivada_en: datetime | None
     resuelta_en: datetime | None
     mensajes: list[MensajeOut]
+    canal: Literal["web", "whatsapp"] = "web"
+    contacto: str | None = None
+    contacto_nombre: str | None = None
 
 
 class MensajeIn(BaseModel):
@@ -127,6 +133,9 @@ def ver_conversacion(
         derivada_en=detalle.derivada_en,
         resuelta_en=detalle.resuelta_en,
         mensajes=[MensajeOut(**vars(m)) for m in detalle.mensajes],
+        canal=detalle.canal,
+        contacto=detalle.contacto,
+        contacto_nombre=detalle.contacto_nombre,
     )
 
 
@@ -146,6 +155,16 @@ def responder_conversacion(
         raise HTTPException(
             status_code=409, detail="Esta conversación ya no está esperando a una persona"
         ) from None
+    except VentanaCerrada:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja "
+                "responder dentro de ese plazo. Espera a que vuelva a escribir."
+            ),
+        ) from None
+    except EnvioFallido as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except ConflictoConversacion:

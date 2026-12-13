@@ -93,6 +93,9 @@ class ConversacionDB(Base):
     __table_args__ = (
         Index("ix_conversaciones_negocio_actividad", "negocio_slug", "actualizada_en"),
         CheckConstraint("estado in ('ia', 'derivada', 'resuelta')", name="ck_conversacion_estado"),
+        CheckConstraint("canal in ('web', 'whatsapp')", name="ck_conversacion_canal"),
+        # Para encontrar la conversación abierta de un contacto de WhatsApp.
+        Index("ix_conversaciones_contacto", "negocio_slug", "contacto", "actualizada_en"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # es el sesion_id del chat
@@ -102,6 +105,11 @@ class ConversacionDB(Base):
     # "ia": la atiende el asistente. "derivada": espera a una persona y el asistente calla.
     # "resuelta": una persona la cerró y el asistente vuelve a atender si el cliente escribe.
     estado: Mapped[str] = mapped_column(String(12), default="ia", server_default="ia")
+    # Por dónde escribe el cliente. En WhatsApp, `contacto` es su número (solo dígitos) y
+    # `contacto_nombre` el nombre de perfil que WhatsApp informa.
+    canal: Mapped[str] = mapped_column(String(12), default="web", server_default="web")
+    contacto: Mapped[str | None] = mapped_column(String(32), default=None)
+    contacto_nombre: Mapped[str | None] = mapped_column(String(120), default=None)
     derivada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     motivo_derivacion: Mapped[str | None] = mapped_column(String(300), default=None)
     resuelta_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -135,6 +143,41 @@ class MensajeDB(Base):
     autor_id: Mapped[int | None] = mapped_column(
         ForeignKey("usuarios.id", ondelete="SET NULL"), default=None
     )
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CanalWhatsappDB(Base):
+    """Número de WhatsApp Business de un negocio: de aquí sale a qué negocio llega cada mensaje."""
+
+    __tablename__ = "canales_whatsapp"
+
+    phone_number_id: Mapped[str] = mapped_column(String(32), primary_key=True)  # id de Meta
+    negocio_slug: Mapped[str] = mapped_column(
+        String(64), ForeignKey("negocios.slug", ondelete="CASCADE"), unique=True
+    )
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WhatsappRecibidoDB(Base):
+    """Mensaje entrante ya visto. Meta reintenta los webhooks: el id evita contestar dos veces."""
+
+    __tablename__ = "whatsapp_recibidos"
+    __table_args__ = (
+        CheckConstraint(
+            "estado in ('recibido', 'procesado', 'fallido', 'descartado')",
+            name="ck_whatsapp_recibido_estado",
+        ),
+        # Para limitar cuántos mensajes manda un mismo contacto en un rato.
+        Index("ix_whatsapp_recibidos_contacto", "negocio_slug", "contacto", "creado_en"),
+    )
+
+    mensaje_id: Mapped[str] = mapped_column(String(128), primary_key=True)  # wamid de Meta
+    negocio_slug: Mapped[str] = mapped_column(
+        String(64), ForeignKey("negocios.slug", ondelete="CASCADE")
+    )
+    contacto: Mapped[str] = mapped_column(String(32))
+    estado: Mapped[str] = mapped_column(String(12), default="recibido", server_default="recibido")
+    error: Mapped[str | None] = mapped_column(String(300), default=None)
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
