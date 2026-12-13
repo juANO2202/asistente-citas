@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { enviarMensaje } from "@/lib/api";
 
@@ -37,6 +37,7 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
   const [entrada, setEntrada] = useState("");
   const [cargando, setCargando] = useState(false);
   const [sesionId, setSesionId] = useState<string | null>(null);
+  const [derivada, setDerivada] = useState(false);
   const siguienteId = useRef(1);
   const listaRef = useRef<HTMLDivElement>(null);
   const campoRef = useRef<HTMLTextAreaElement>(null);
@@ -60,6 +61,7 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
     try {
       const r = await enviarMensaje(slug, limpio, sesionId);
       setSesionId(r.sesion_id);
+      setDerivada(r.derivada);
       agregar("asistente", r.respuesta);
       onRespuesta?.();
     } catch {
@@ -125,6 +127,15 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
       </div>
 
       <div className="border-t border-line p-3 sm:p-4">
+        {derivada && (
+          <p
+            role="status"
+            className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink-2"
+          >
+            <UserRound className="size-4 shrink-0 text-accent" aria-hidden />
+            Tu conversación está con el personal del negocio. El asistente ya no responderá.
+          </p>
+        )}
         {soloSaludo && (
           <div className="mb-3 flex flex-wrap gap-2">
             {sugerencias.map((s) => (

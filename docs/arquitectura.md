@@ -8,7 +8,8 @@ Cliente (web / WhatsApp)
         │              │
         │              ├─ consultar_info_negocio
         │              ├─ ver_disponibilidad
-        │              └─ agendar_cita
+        │              ├─ agendar_cita
+        │              └─ derivar_a_persona
         ▼
    PostgreSQL (negocios, citas, conversaciones)
 
@@ -33,4 +34,6 @@ Panel del negocio (Next.js) ──► FastAPI
 - **Conversaciones en la base:** cada turno del historial neutral es una fila de `mensajes`. Solo el turno
   original de Gemini (con sus firmas de razonamiento) se guarda aparte, en `crudo`; Claude se reconstruye
   desde el texto. Si dos peticiones escriben a la vez en una conversación, la segunda recibe 409.
+- **Estados:** una cita es `por_confirmar`, `confirmada` o `cancelada`. Una conversación es `ia` o
+  `derivada`; derivada significa que espera a una persona y el asistente no vuelve a responder.
 - **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos.

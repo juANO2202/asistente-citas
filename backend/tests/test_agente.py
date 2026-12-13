@@ -59,7 +59,9 @@ def test_disponibilidad_y_agendado():
     assert "10:00" in ejecutar_herramienta(
         "ver_disponibilidad", {"fecha": f.isoformat()}, agenda, negocio
     )
-    assert ejecutar_herramienta("agendar_cita", _args(f), agenda, negocio) == "Cita agendada."
+    assert ejecutar_herramienta("agendar_cita", _args(f), agenda, negocio).startswith(
+        "Cita agendada"
+    )
     assert "ocupada" in ejecutar_herramienta("agendar_cita", _args(f), agenda, negocio)
     libres = ejecutar_herramienta("ver_disponibilidad", {"fecha": f.isoformat()}, agenda, negocio)
     assert "10:00" not in libres
@@ -130,3 +132,49 @@ def test_limite_de_pasos_evita_bucle_infinito():
 
     assert "derivo" in texto
     assert proveedor.llamadas_recibidas == 6
+
+
+def test_derivar_avisa_al_sistema_con_el_motivo():
+    motivos: list[str] = []
+    resultado = ejecutar_herramienta(
+        "derivar_a_persona",
+        {"motivo": "dolor fuerte"},
+        Agenda(),
+        NEGOCIOS["consultorio-demo"],
+        derivar=motivos.append,
+    )
+    assert motivos == ["dolor fuerte"] and "derivada" in resultado
+
+
+def test_derivar_sin_canal_no_rompe():
+    resultado = ejecutar_herramienta(
+        "derivar_a_persona", {"motivo": "x"}, Agenda(), NEGOCIOS["consultorio-demo"]
+    )
+    assert "No se puede derivar" in resultado
+
+
+def test_el_modelo_no_puede_decidir_el_estado_de_la_cita():
+    agenda = Agenda()
+    args = _args(_proximo(0)) | {"estado": "confirmada"}
+    ejecutar_herramienta("agendar_cita", args, agenda, NEGOCIOS["consultorio-demo"])
+    assert agenda.citas[0].estado == "por_confirmar"
+
+
+def test_al_agotar_los_pasos_el_asistente_deriva():
+    motivos: list[str] = []
+    siempre_llama = [
+        Respuesta(texto="", llamadas=[Llamada("t", "consultar_info_negocio", {})])
+    ] * 20
+    responder(
+        [{"rol": "usuario", "texto": "hola"}],
+        Agenda(),
+        NEGOCIOS["consultorio-demo"],
+        proveedor=ProveedorFalso(*siempre_llama),
+        derivar=motivos.append,
+    )
+    assert len(motivos) == 1
+
+
+def test_el_prompt_explica_que_las_citas_quedan_por_confirmar():
+    prompt = _prompt_sistema(NEGOCIOS["consultorio-demo"])
+    assert "derivar_a_persona" in prompt and "por confirmar" in prompt

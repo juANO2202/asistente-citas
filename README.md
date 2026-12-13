@@ -25,7 +25,12 @@ docker compose -f ..\docker-compose.yml up -d db   # PostgreSQL
   `alembic revision --autogenerate -m "descripcion"` y revisar el archivo generado.
 - Los JSON de `backend/data/` solo siembran la base. Cambios en un JSON existente se aplican con
   `python -m app.sembrar --actualizar`.
-- Una cita por negocio, día y hora: lo garantiza una restricción única en la base.
+- Una cita vigente por negocio, día y hora: lo garantiza un índice único parcial en la base. Cancelar una
+  cita libera su hora.
+- Las citas que agenda el asistente nacen `por_confirmar`; solo el personal las confirma o cancela. El estado
+  lo fija el servidor: el modelo no puede decidirlo.
+- Si el cliente pide hablar con una persona, hay una queja o una urgencia, el asistente usa
+  `derivar_a_persona`: la conversación queda `derivada` y el asistente deja de responder.
 - Las conversaciones (`conversaciones` y `mensajes`) se guardan completas, con las llamadas a herramientas, y
   sobreviven a un reinicio del servidor. Los `sesion_id` los genera el servidor: uno desconocido, o de otro
   negocio, abre una conversación nueva.
@@ -48,13 +53,14 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 (se borra en cada prueba): `$env:TEST_DATABASE_URL = "postgresql+psycopg://citas:citas@localhost:5432/citas_test"`.
 
 ## Estado
-- [x] Agente base con 3 herramientas (info, disponibilidad, agendar)
+- [x] Agente base con 4 herramientas (info, disponibilidad, agendar, derivar a una persona)
 - [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
 - [x] Landing y chat web con agenda en vivo
 - [ ] Revisar la vista móvil en un dispositivo real
 - [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
 - [x] Persistir los historiales de chat
-- [ ] Estados de cita (por confirmar, confirmada, cancelada) y derivar conversaciones a una persona
+- [x] Estados de cita (por confirmar, confirmada, cancelada) y derivación de conversaciones a una persona
+- [ ] Inicio de sesión del negocio (hoy nadie puede confirmar citas ni responder conversaciones derivadas desde la web)
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
 - [ ] Panel del negocio

@@ -91,6 +91,8 @@ class Cita:
     fecha: str  # AAAA-MM-DD
     hora: str  # HH:MM
     motivo: str
+    estado: str = "por_confirmar"  # lo fija el servidor, nunca el asistente
+    id: int | None = None
 
 
 class AgendaPuerto(Protocol):

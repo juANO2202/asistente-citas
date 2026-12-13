@@ -139,4 +139,60 @@ def test_la_conversacion_con_herramientas_se_guarda_completa(cliente, repo, monk
 
     assert [t["rol"] for t in historial] == ["usuario", "asistente", "herramienta", "asistente"]
     assert historial[1]["llamadas"][0].nombre == "agendar_cita"
-    assert historial[2]["resultados"][0].contenido == "Cita agendada."
+    assert historial[2]["resultados"][0].contenido.startswith("Cita agendada")
+
+
+class ProveedorQueDeriva:
+    """Pide derivar a una persona y luego avisa al cliente."""
+
+    nombre = "deriva"
+
+    def __init__(self):
+        self.pasos = iter(
+            [
+                Respuesta(
+                    texto="",
+                    llamadas=[Llamada("d1", "derivar_a_persona", {"motivo": "dolor fuerte"})],
+                ),
+                Respuesta(texto="Te paso con el personal."),
+            ]
+        )
+        self.llamadas = 0
+
+    def generar(self, sistema, historial, herramientas):
+        self.llamadas += 1
+        return next(self.pasos)
+
+
+def test_el_asistente_deriva_y_despues_calla(cliente, repo, monkeypatch):
+    proveedor = ProveedorQueDeriva()
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: proveedor)
+
+    primera = _chat(cliente, "consultorio-demo", "Me duele mucho una muela")
+    assert primera["derivada"] is True and primera["respuesta"] == "Te paso con el personal."
+    historial, derivada = repo.cargar_conversacion("consultorio-demo", primera["sesion_id"])
+    assert derivada is True
+
+    segunda = _chat(cliente, "consultorio-demo", "¿hola? ¿alguien?", primera["sesion_id"])
+    assert segunda["derivada"] is True and "personal" in segunda["respuesta"]
+    assert proveedor.llamadas == 2  # no se volvió a llamar a la IA
+    historial, _ = repo.cargar_conversacion("consultorio-demo", primera["sesion_id"])
+    assert [t["rol"] for t in historial][-2:] == ["usuario", "asistente"]  # el mensaje quedó
+
+
+def test_una_conversacion_normal_responde_no_derivada(cliente, monkeypatch):
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: ProveedorQueRecuerda())
+    assert _chat(cliente, "consultorio-demo", "hola")["derivada"] is False
+
+
+def test_la_agenda_publica_muestra_el_estado_y_oculta_las_canceladas(cliente, repo, monkeypatch):
+    _agendar_por_chat(cliente, monkeypatch, "consultorio-demo")
+    [cita] = cliente.get("/negocios/consultorio-demo/citas").json()
+    assert cita["estado"] == "por_confirmar" and "id" not in cita
+
+    agenda = repo.agenda("consultorio-demo")
+    agenda.cambiar_estado(agenda.listar()[0].id, "confirmada")
+    assert cliente.get("/negocios/consultorio-demo/citas").json()[0]["estado"] == "confirmada"
+
+    agenda.cambiar_estado(agenda.listar()[0].id, "cancelada")
+    assert cliente.get("/negocios/consultorio-demo/citas").json() == []

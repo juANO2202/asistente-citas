@@ -30,7 +30,7 @@
 
 ## Reglas que no se negocian
 1. **Aislamiento por negocio.** Todo dato lleva el identificador del negocio y toda consulta lo filtra. Un negocio nunca ve datos de otro.
-2. **El agente de IA tiene permisos mínimos.** Solo puede usar sus tres herramientas, y siempre sobre el negocio de la sesión. No lee otras agendas ni modifica información del negocio.
+2. **El agente de IA tiene permisos mínimos.** Solo puede usar sus cuatro herramientas (info, disponibilidad, agendar y derivar a una persona), y siempre sobre el negocio de la sesión. Las citas que agenda quedan por confirmar: nunca las confirma ni las cancela. No lee otras agendas ni modifica información del negocio.
 3. **Datos mínimos.** Se guarda nombre, teléfono y motivo. Sin datos clínicos.
 4. **Auditoría.** Se registra quién cambió precios, canceló una cita o leyó una conversación. El superadministrador no entra a las conversaciones sin dejar un motivo.
 5. **El cliente final no tiene cuenta.** Si más adelante puede cancelar su cita, se verifica con su teléfono, nunca con un enlace público adivinable.

@@ -1,5 +1,10 @@
 import { CalendarDays } from "lucide-react";
-import type { Cita } from "@/lib/api";
+import type { Cita, EstadoCita } from "@/lib/api";
+
+const ESTADOS: Record<EstadoCita, { texto: string; clases: string }> = {
+  por_confirmar: { texto: "Por confirmar", clases: "border border-line bg-surface text-ink-2" },
+  confirmada: { texto: "Confirmada", clases: "bg-accent-soft text-accent" },
+};
 
 function formatearFecha(fecha: string): string {
   // Fecha fija (AAAA-MM-DD): se interpreta en UTC para evitar desfases por zona horaria.
@@ -46,10 +51,13 @@ export function Agenda({ citas }: { citas: Cita[] }) {
                 <p className="font-mono text-base font-medium tabular-nums">{c.hora}</p>
                 <p className="text-[11px] uppercase tracking-wide text-ink-3">{formatearFecha(c.fecha)}</p>
               </div>
-              <div className="min-w-0 border-l border-line pl-4">
+              <div className="min-w-0 flex-1 border-l border-line pl-4">
                 <p className="truncate text-sm font-medium">{c.nombre}</p>
                 <p className="truncate text-xs text-ink-2">{c.motivo}</p>
               </div>
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${ESTADOS[c.estado].clases}`}>
+                {ESTADOS[c.estado].texto}
+              </span>
             </li>
           ))}
         </ul>

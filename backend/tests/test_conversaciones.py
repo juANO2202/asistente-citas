@@ -2,7 +2,7 @@ import pytest
 from google.genai import types
 from sqlalchemy import select
 
-from app.modelos import MensajeDB
+from app.modelos import ConversacionDB, MensajeDB
 from app.proveedores import crudo_a_json, crudo_desde_json
 from app.proveedores.base import Llamada, Resultado
 from app.repositorio import ConflictoConversacion
@@ -59,6 +59,24 @@ def test_no_se_puede_escribir_en_la_conversacion_de_otro_negocio(repo):
     repo.guardar_turnos("consultorio-demo", "c1", _turnos(), 0)
     with pytest.raises(ConflictoConversacion):
         repo.guardar_turnos("barberia-demo", "c1", _turnos(), 0)
+
+
+def test_derivar_marca_la_conversacion_y_guarda_el_motivo(repo):
+    repo.guardar_turnos("consultorio-demo", "c1", _turnos()[:2], 0, derivar_motivo="dolor fuerte")
+    historial, derivada = repo.cargar_conversacion("consultorio-demo", "c1")
+
+    assert derivada is True and len(historial) == 2
+    repo.guardar_turnos("consultorio-demo", "c1", _turnos()[2:], 2, derivar_motivo="otro motivo")
+    with repo._fabrica() as sesion:
+        conv = sesion.get(ConversacionDB, "c1")
+        assert conv.motivo_derivacion == "dolor fuerte"  # la primera derivación manda
+        assert conv.derivada_en is not None
+
+
+def test_una_conversacion_normal_no_esta_derivada(repo):
+    repo.guardar_turnos("consultorio-demo", "c1", _turnos(), 0)
+    assert repo.cargar_conversacion("consultorio-demo", "c1")[1] is False
+    assert repo.cargar_conversacion("barberia-demo", "c1") is None
 
 
 def test_las_firmas_de_gemini_sobreviven_al_guardado(repo, monkeypatch):

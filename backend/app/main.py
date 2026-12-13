@@ -43,6 +43,12 @@ class ChatIn(BaseModel):
 class ChatOut(BaseModel):
     respuesta: str
     sesion_id: str
+    derivada: bool = False  # true: la conversación espera a una persona del negocio
+
+
+AVISO_DERIVADA = (
+    "Tu conversación ya está con el personal del negocio. Te responderán en cuanto puedan."
+)
 
 
 def _negocio(repo: Repositorio, slug: str) -> Negocio:
@@ -72,19 +78,29 @@ def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
     negocio = _negocio(repo, slug)
     # Los identificadores los genera el servidor: un sesion_id desconocido (o de otro
     # negocio) empieza una conversación nueva en vez de adoptar el id que mandó el cliente.
-    historial = repo.cargar_historial(slug, datos.sesion_id) if datos.sesion_id else None
-    sesion_id = datos.sesion_id if historial is not None else str(uuid4())
-    historial = historial or []
+    cargada = repo.cargar_conversacion(slug, datos.sesion_id) if datos.sesion_id else None
+    sesion_id = datos.sesion_id if cargada is not None else str(uuid4())
+    historial, ya_derivada = cargada or ([], False)
     previos = len(historial)
     historial.append({"rol": "usuario", "texto": datos.mensaje})
-    texto = responder(historial, repo.agenda(slug), negocio)
+
+    motivos: list[str] = []
+    if ya_derivada:
+        # Con una persona a cargo el asistente calla: se guarda el mensaje y se avisa.
+        texto = AVISO_DERIVADA
+        historial.append({"rol": "asistente", "texto": texto, "llamadas": [], "crudo": None})
+    else:
+        texto = responder(historial, repo.agenda(slug), negocio, derivar=motivos.append)
+
     try:
-        repo.guardar_turnos(slug, sesion_id, historial[previos:], previos)
+        repo.guardar_turnos(
+            slug, sesion_id, historial[previos:], previos, motivos[0] if motivos else None
+        )
     except ConflictoConversacion:
         raise HTTPException(
             status_code=409, detail="Otra respuesta de esta conversación está en curso."
         ) from None
-    return ChatOut(respuesta=texto, sesion_id=sesion_id)
+    return ChatOut(respuesta=texto, sesion_id=sesion_id, derivada=ya_derivada or bool(motivos))
 
 
 @app.get("/negocios/{slug}/citas")
@@ -92,6 +108,12 @@ def citas(slug: str, repo: RepoDep) -> list[dict]:
     """Agenda pública de la demo. Sin teléfono: este endpoint no tiene autenticación."""
     _negocio(repo, slug)
     return [
-        {"nombre": c.nombre, "fecha": c.fecha, "hora": c.hora, "motivo": c.motivo}
+        {
+            "nombre": c.nombre,
+            "fecha": c.fecha,
+            "hora": c.hora,
+            "motivo": c.motivo,
+            "estado": c.estado,
+        }
         for c in repo.agenda(slug).listar()
     ]

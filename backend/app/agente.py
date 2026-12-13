@@ -1,5 +1,6 @@
 """Agente de atención: bucle de tool calling independiente del proveedor de IA."""
 
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
 
@@ -38,7 +39,21 @@ HERRAMIENTAS: list[dict[str, Any]] = [
             "required": ["nombre", "telefono", "fecha", "hora", "motivo"],
         },
     },
+    {
+        "name": "derivar_a_persona",
+        "description": (
+            "Pasa la conversación al personal del negocio. Usar si el cliente lo pide, si hay "
+            "una queja o una urgencia, o si no puedes resolver lo que necesita."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"motivo": {"type": "string", "description": "Resumen breve del caso"}},
+            "required": ["motivo"],
+        },
+    },
 ]
+
+CAMPOS_CITA = ("nombre", "telefono", "fecha", "hora", "motivo")
 
 # Debe coincidir con los largos de las columnas de `citas` (app/modelos.py).
 LIMITES_CITA = {"nombre": 120, "telefono": 30, "motivo": 300}
@@ -53,8 +68,12 @@ def _prompt_sistema(negocio: Negocio) -> str:
         "Para precios, horarios o servicios usa SIEMPRE la herramienta; nunca inventes datos.",
         "Antes de agendar, confirma con el cliente fecha, hora, nombre, teléfono y motivo.",
         (
-            "Si no puedes ayudar o el cliente pide hablar con una persona, indica que lo "
-            "derivarás con el personal."
+            "Si no puedes ayudar, el cliente pide hablar con una persona, se queja o describe "
+            "una urgencia, usa derivar_a_persona y avísale que el personal lo atenderá."
+        ),
+        (
+            "No confirmas ni cancelas citas: las que agendas quedan por confirmar por el "
+            "personal del negocio, y así se lo dices al cliente."
         ),
     ]
     if negocio.reglas_extra:
@@ -75,7 +94,11 @@ def _leer_fecha(texto: Any) -> date | None:
 
 
 def ejecutar_herramienta(
-    nombre: str, args: dict[str, Any], agenda: AgendaPuerto, negocio: Negocio
+    nombre: str,
+    args: dict[str, Any],
+    agenda: AgendaPuerto,
+    negocio: Negocio,
+    derivar: Callable[[str], None] | None = None,
 ) -> str:
     if nombre == "consultar_info_negocio":
         return negocio.info
@@ -92,10 +115,11 @@ def ejecutar_herramienta(
     if nombre == "agendar_cita":
         try:
             # El modelo a veces manda el teléfono como número: se normaliza todo a texto.
-            cita = Cita(**{k: str(v).strip() for k, v in args.items()})
-        except TypeError:
+            # Solo se leen los campos conocidos: el estado de la cita nunca lo decide el modelo.
+            cita = Cita(**{k: "" if args[k] is None else str(args[k]).strip() for k in CAMPOS_CITA})
+        except KeyError:
             return "Faltan datos para agendar. Pide nombre, teléfono, fecha, hora y motivo."
-        if not all(vars(cita).values()):
+        if not all(getattr(cita, campo) for campo in CAMPOS_CITA):
             return "Faltan datos para agendar. Pide nombre, teléfono, fecha, hora y motivo."
         if any(len(getattr(cita, campo)) > tope for campo, tope in LIMITES_CITA.items()):
             return "Algún dato es demasiado largo. Pide al cliente que lo resuma."
@@ -106,7 +130,13 @@ def ejecutar_herramienta(
             return "Esa hora no existe en el horario del negocio. Consulta la disponibilidad."
         if not agenda.agendar(cita):
             return "Esa hora ya está ocupada. Ofrece otra."
-        return "Cita agendada."
+        return "Cita agendada. Queda por confirmar por el personal del negocio."
+
+    if nombre == "derivar_a_persona":
+        if derivar is None:
+            return "No se puede derivar en este canal."
+        derivar(str(args.get("motivo") or "Sin motivo indicado").strip())
+        return "Conversación derivada. El personal atenderá al cliente; avísale."
 
     return f"Herramienta desconocida: {nombre}"
 
@@ -116,6 +146,7 @@ def responder(
     agenda: AgendaPuerto,
     negocio: Negocio,
     proveedor: Proveedor | None = None,
+    derivar: Callable[[str], None] | None = None,
 ) -> str:
     """Recibe el historial neutral, ejecuta herramientas si hace falta y devuelve el texto final.
 
@@ -142,11 +173,15 @@ def responder(
                 "rol": "herramienta",
                 "resultados": [
                     Resultado(
-                        c.id, c.nombre, ejecutar_herramienta(c.nombre, c.args, agenda, negocio)
+                        c.id,
+                        c.nombre,
+                        ejecutar_herramienta(c.nombre, c.args, agenda, negocio, derivar),
                     )
                     for c in resp.llamadas
                 ],
             }
         )
 
+    if derivar is not None:
+        derivar("El asistente no logró completar la solicitud")
     return "Disculpa, no pude completar la solicitud. Te derivo con el personal."

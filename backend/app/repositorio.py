@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.modelos import CitaDB, ConversacionDB, MensajeDB, NegocioDB
+from app.modelos import ESTADOS_CITA, CitaDB, ConversacionDB, MensajeDB, NegocioDB
 from app.negocio import Cita, Negocio, desde_json
 from app.proveedores import crudo_a_json, crudo_desde_json
 from app.proveedores.base import Llamada, Resultado
@@ -64,7 +64,9 @@ class AgendaDB:
             ocupadas = set(
                 sesion.scalars(
                     select(CitaDB.hora).where(
-                        CitaDB.negocio_slug == self._slug, CitaDB.fecha == dia
+                        CitaDB.negocio_slug == self._slug,
+                        CitaDB.fecha == dia,
+                        CitaDB.estado != "cancelada",  # una cita cancelada libera su hora
                     )
                 )
             )
@@ -90,16 +92,38 @@ class AgendaDB:
                 return False
         return True
 
-    def listar(self) -> list[Cita]:
+    def listar(self, incluir_canceladas: bool = False) -> list[Cita]:
+        consulta = select(CitaDB).where(CitaDB.negocio_slug == self._slug)
+        if not incluir_canceladas:
+            consulta = consulta.where(CitaDB.estado != "cancelada")
         with self._fabrica() as sesion:
-            filas = sesion.scalars(
-                select(CitaDB)
-                .where(CitaDB.negocio_slug == self._slug)
-                .order_by(CitaDB.fecha, CitaDB.hora)
-            )
+            filas = sesion.scalars(consulta.order_by(CitaDB.fecha, CitaDB.hora))
             return [
-                Cita(f.nombre, f.telefono, f.fecha.isoformat(), f.hora, f.motivo) for f in filas
+                Cita(f.nombre, f.telefono, f.fecha.isoformat(), f.hora, f.motivo, f.estado, f.id)
+                for f in filas
             ]
+
+    def cambiar_estado(self, cita_id: int, estado: str) -> bool:
+        """Confirma, cancela o reactiva una cita de este negocio (lo hace el personal).
+
+        Devuelve False si la cita no existe en este negocio o si, al reactivar una cancelada,
+        su hora ya la tomó otro cliente.
+        """
+        if estado not in ESTADOS_CITA:
+            raise ValueError(f"Estado de cita desconocido: {estado!r}")
+        with self._fabrica() as sesion:
+            fila = sesion.scalar(
+                select(CitaDB).where(CitaDB.id == cita_id, CitaDB.negocio_slug == self._slug)
+            )
+            if fila is None:
+                return False
+            fila.estado = estado
+            try:
+                sesion.commit()
+            except IntegrityError:
+                sesion.rollback()
+                return False
+        return True
 
 
 class Repositorio:
@@ -141,27 +165,41 @@ class Repositorio:
             sesion.commit()
         return tocados
 
-    def cargar_historial(self, slug: str, sesion_id: str) -> list[dict[str, Any]] | None:
-        """Historial neutral de una conversación de ese negocio, o None si no existe."""
+    def cargar_conversacion(
+        self, slug: str, sesion_id: str
+    ) -> tuple[list[dict[str, Any]], bool] | None:
+        """Historial neutral y si está derivada a una persona; None si no existe en ese negocio."""
         with self._fabrica() as sesion:
-            existe = sesion.scalar(
-                select(ConversacionDB.id).where(
+            estado = sesion.scalar(
+                select(ConversacionDB.estado).where(
                     ConversacionDB.id == sesion_id, ConversacionDB.negocio_slug == slug
                 )
             )
-            if existe is None:
+            if estado is None:
                 return None
             filas = sesion.scalars(
                 select(MensajeDB)
                 .where(MensajeDB.conversacion_id == sesion_id)
                 .order_by(MensajeDB.orden)
             )
-            return [_a_turno(f) for f in filas]
+            return [_a_turno(f) for f in filas], estado == "derivada"
+
+    def cargar_historial(self, slug: str, sesion_id: str) -> list[dict[str, Any]] | None:
+        """Solo el historial de una conversación de ese negocio, o None si no existe."""
+        cargada = self.cargar_conversacion(slug, sesion_id)
+        return None if cargada is None else cargada[0]
 
     def guardar_turnos(
-        self, slug: str, sesion_id: str, turnos: list[dict[str, Any]], desde: int
+        self,
+        slug: str,
+        sesion_id: str,
+        turnos: list[dict[str, Any]],
+        desde: int,
+        derivar_motivo: str | None = None,
     ) -> None:
         """Agrega los turnos nuevos al final de la conversación, creándola si hace falta.
+
+        Con `derivar_motivo` la conversación pasa a "derivada": espera a una persona.
 
         `desde` es cuántos turnos tenía la conversación al leerla. Si otra petición escribió
         mientras tanto, lanza ConflictoConversacion en vez de mezclar los dos historiales.
@@ -191,6 +229,10 @@ class Repositorio:
             for i, turno in enumerate(turnos):
                 sesion.add(MensajeDB(conversacion_id=sesion_id, **_a_fila(desde + i, turno)))
             conv.actualizada_en = func.now()
+            if derivar_motivo is not None and conv.estado != "derivada":
+                conv.estado = "derivada"
+                conv.derivada_en = func.now()
+                conv.motivo_derivacion = derivar_motivo[:300]
             try:
                 sesion.commit()
             except IntegrityError as error:

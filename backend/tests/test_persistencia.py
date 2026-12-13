@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+import pytest
+
 from app.negocio import Cita, leer_jsons
 
 
@@ -59,3 +61,50 @@ def test_las_citas_se_listan_ordenadas(repo):
     agenda.agendar(_cita("11:00"))
     agenda.agendar(_cita("09:00"))
     assert [c.hora for c in agenda.listar()] == ["09:00", "11:00"]
+
+
+def test_una_cita_nueva_nace_por_confirmar(repo):
+    repo.agenda("consultorio-demo").agendar(_cita())
+    assert repo.agenda("consultorio-demo").listar()[0].estado == "por_confirmar"
+
+
+def test_el_personal_confirma_y_cancela(repo):
+    agenda = repo.agenda("consultorio-demo")
+    agenda.agendar(_cita())
+    cita_id = agenda.listar()[0].id
+
+    assert agenda.cambiar_estado(cita_id, "confirmada") is True
+    assert agenda.listar()[0].estado == "confirmada"
+    assert agenda.cambiar_estado(cita_id, "cancelada") is True
+    assert agenda.listar() == []
+    assert agenda.listar(incluir_canceladas=True)[0].estado == "cancelada"
+
+
+def test_una_cita_cancelada_libera_su_hora(repo):
+    negocio = repo.obtener_negocio("consultorio-demo")
+    agenda = repo.agenda("consultorio-demo")
+    agenda.agendar(_cita())
+    agenda.cambiar_estado(agenda.listar()[0].id, "cancelada")
+
+    assert "10:00" in agenda.horas_libres(_lunes(), negocio)
+    assert agenda.agendar(_cita()) is True
+
+
+def test_no_se_reactiva_una_cancelada_si_otro_tomo_la_hora(repo):
+    agenda = repo.agenda("consultorio-demo")
+    agenda.agendar(_cita())
+    vieja = agenda.listar()[0].id
+    agenda.cambiar_estado(vieja, "cancelada")
+    agenda.agendar(_cita())  # otro cliente toma la hora
+
+    assert agenda.cambiar_estado(vieja, "por_confirmar") is False
+
+
+def test_cambiar_estado_respeta_al_negocio_y_valida(repo):
+    repo.agenda("consultorio-demo").agendar(_cita())
+    cita_id = repo.agenda("consultorio-demo").listar()[0].id
+
+    assert repo.agenda("barberia-demo").cambiar_estado(cita_id, "cancelada") is False
+    assert repo.agenda("consultorio-demo").listar()[0].estado == "por_confirmar"
+    with pytest.raises(ValueError):
+        repo.agenda("consultorio-demo").cambiar_estado(cita_id, "inventado")
