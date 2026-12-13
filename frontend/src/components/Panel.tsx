@@ -17,6 +17,8 @@ import {
 } from "@/lib/api";
 import { formatearFecha } from "./Agenda";
 import { Bandeja } from "./Bandeja";
+import { NegocioForm } from "./NegocioForm";
+import { Resumen } from "./Resumen";
 
 const ETIQUETAS: Record<EstadoCitaPanel, { texto: string; clases: string }> = {
   por_confirmar: { texto: "Por confirmar", clases: "border border-line bg-surface text-ink-2" },
@@ -238,10 +240,12 @@ function Citas({ alSalir }: { alSalir: () => void }) {
   );
 }
 
-type Vista = "citas" | "conversaciones";
+type Vista = "resumen" | "citas" | "conversaciones" | "negocio";
 
 function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void }) {
-  const [vista, setVista] = useState<Vista>("citas");
+  // Resumen y datos del negocio son del administrador; el personal entra directo a las citas.
+  const esAdmin = usuario.rol === "admin";
+  const [vista, setVista] = useState<Vista>(esAdmin ? "resumen" : "citas");
   const [negocio, setNegocio] = useState<string | null>(null);
   const [esperando, setEsperando] = useState(0);
 
@@ -308,12 +312,17 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
             </button>
           </div>
         </div>
-        <div role="tablist" aria-label="Secciones" className="mx-auto flex max-w-5xl gap-6 px-5 sm:px-8">
+        <div role="tablist" aria-label="Secciones" className="scroll-thin mx-auto flex max-w-5xl gap-6 overflow-x-auto px-5 sm:px-8">
+          {esAdmin && pestana("resumen", "Resumen")}
           {pestana("citas", "Citas")}
           {pestana("conversaciones", "Conversaciones", esperando)}
+          {esAdmin && pestana("negocio", "Mi negocio")}
         </div>
       </header>
-      {vista === "citas" ? <Citas alSalir={alSalir} /> : <Bandeja alSalir={alSalir} />}
+      {vista === "resumen" && <Resumen alSalir={alSalir} />}
+      {vista === "citas" && <Citas alSalir={alSalir} />}
+      {vista === "conversaciones" && <Bandeja alSalir={alSalir} />}
+      {vista === "negocio" && <NegocioForm alSalir={alSalir} />}
     </>
   );
 }

@@ -43,6 +43,11 @@ class NegocioDB(Base):
     # {"0": [["09:00", "13:00"], ...], ...}: día de la semana (0 = lunes) -> tramos
     horario: Mapped[dict[str, list[list[str]]]] = mapped_column(JSON_FLEXIBLE)
     reglas_extra: Mapped[str] = mapped_column(Text, default="")
+    # [{"nombre": "Limpieza", "precio": "$30", "descripcion": ""}, ...]. El precio es texto libre:
+    # hay precios como "desde $15" o "consultar según peso" que un número no puede expresar.
+    servicios: Mapped[list[dict[str, str]]] = mapped_column(
+        JSON_FLEXIBLE, default=list, server_default="[]"
+    )
 
 
 class CitaDB(Base):

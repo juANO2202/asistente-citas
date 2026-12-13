@@ -16,6 +16,16 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 CARPETAS = [DATA / "negocios", DATA / "privado"]
 
 
+DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+
+@dataclass(frozen=True)
+class Servicio:
+    nombre: str
+    precio: str  # texto libre: "$30", "desde $15", "consultar según peso"
+    descripcion: str = ""
+
+
 @dataclass(frozen=True)
 class Negocio:
     slug: str
@@ -29,6 +39,29 @@ class Negocio:
     # weekday (0 = lunes ... 6 = domingo) -> tramos [("09:00", "13:00"), ...]
     horario: dict[int, list[tuple[str, str]]]
     reglas_extra: str = ""
+    servicios: tuple[Servicio, ...] = ()
+
+    def ficha(self) -> str:
+        """Lo que el asistente sabe del negocio: el texto libre más servicios y horario ya armados.
+
+        Servicios y horario salen de los datos estructurados que edita el dueño, para que lo que
+        el asistente diga nunca contradiga lo que hay en el panel.
+        """
+        partes = [self.info.strip()]
+        if self.servicios:
+            lineas = [
+                f"- {s.nombre}: {s.precio}" + (f" ({s.descripcion})" if s.descripcion else "")
+                for s in self.servicios
+            ]
+            partes.append("Servicios y precios:\n" + "\n".join(lineas))
+        horario = []
+        for dia, nombre in enumerate(DIAS_SEMANA):
+            tramos = self.horario.get(dia, [])
+            texto = " y ".join(f"{a} a {b}" for a, b in tramos) if tramos else "cerrado"
+            horario.append(f"- {nombre}: {texto}")
+        partes.append("Horario de atención:\n" + "\n".join(horario))
+        partes.append(f"Duración de cada cita: {self.duracion_min} minutos.")
+        return "\n".join(p for p in partes if p)
 
     def horas_del_dia(self, dia: date) -> list[str]:
         """Todas las horas de inicio posibles ese día (sin descontar las ocupadas)."""
@@ -64,6 +97,10 @@ def desde_json(datos: dict) -> Negocio:
         duracion_min=int(datos["duracion_min"]),
         horario={int(d): [(a, b) for a, b in tramos] for d, tramos in datos["horario"].items()},
         reglas_extra=datos.get("reglas_extra", ""),
+        servicios=tuple(
+            Servicio(s["nombre"], s["precio"], s.get("descripcion", ""))
+            for s in datos.get("servicios", [])
+        ),
     )
 
 

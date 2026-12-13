@@ -39,4 +39,5 @@
 1. **Ahora:** Cliente final y Agente de IA (ya existen en las demos).
 2. **Siguiente:** Administrador del negocio, con panel para editar información y ver la agenda. El Superadministrador opera por scripts mientras haya pocos clientes.
 3. **Después:** Personal (recepción), con confirmar y cancelar citas y bandeja de conversaciones derivadas (ya construido, junto al login).
+   El administrador ya edita servicios, precios y horarios y ve métricas; falta gestionar a su personal desde el panel.
 4. **Al final:** panel de Superadministrador con planes, facturación y costos de IA.

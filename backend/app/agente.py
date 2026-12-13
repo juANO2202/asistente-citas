@@ -130,7 +130,7 @@ def ejecutar_herramienta(
     derivar: Callable[[str], None] | None = None,
 ) -> str:
     if nombre == "consultar_info_negocio":
-        return negocio.info
+        return negocio.ficha()
 
     if nombre == "ver_disponibilidad":
         dia = _leer_fecha(args.get("fecha"))

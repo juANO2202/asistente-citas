@@ -1,13 +1,14 @@
 """Rutas del panel del negocio. Todas exigen sesión y filtran por el negocio de la cuenta."""
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from app.auth import CuentasDep, UsuarioNegocioDep, verificar_origen
+from app.auth import AdminDep, CuentasDep, UsuarioNegocioDep, verificar_origen
 from app.bandeja import TEXTO_MAX, EstadoIncorrecto, NoEncontrada
+from app.edicion import NegocioEdicion, diferencias, vista
 from app.main_deps import BandejaDep, RepoDep
 from app.repositorio import ConflictoConversacion
 
@@ -169,3 +170,104 @@ def resolver_conversacion(
         ) from None
     cuentas.registrar(usuario, "conversacion.resolver", f"conversacion:{conversacion_id}", None)
     return Response(status_code=204)
+
+
+# ---- Información del negocio y métricas (solo administrador) ----
+
+
+class ServicioVista(BaseModel):
+    nombre: str
+    precio: str
+    descripcion: str
+
+
+class NegocioVista(BaseModel):
+    """Lo editable más lo que se muestra pero no se cambia desde aquí.
+
+    A propósito sin los límites de `NegocioEdicion`: un negocio con datos antiguos que no los
+    cumplan debe poder abrirse en el panel para corregirlo, no dar un error.
+    """
+
+    slug: str
+    rubro: str
+    nombre: str
+    saludo: str
+    sugerencias: list[str]
+    info: str
+    reglas_extra: str
+    duracion_min: int
+    servicios: list[ServicioVista]
+    horario: dict[str, list[list[str]]]
+
+
+class NegocioGuardado(BaseModel):
+    negocio: NegocioVista
+    # Citas vigentes, de hoy en adelante, que quedaron fuera del nuevo horario. No se tocan, pero
+    # el administrador debe saberlo para avisarles.
+    citas_fuera_de_horario: int
+
+
+@router.get("/negocio", response_model=NegocioVista)
+def ver_negocio(usuario: AdminDep, repo: RepoDep) -> NegocioVista:
+    negocio = repo.obtener_negocio(usuario.negocio_slug)
+    if negocio is None:
+        raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    return NegocioVista(**vista(negocio))
+
+
+@router.put("/negocio", response_model=NegocioGuardado)
+def guardar_negocio(
+    datos: NegocioEdicion, usuario: AdminDep, repo: RepoDep, cuentas: CuentasDep
+) -> NegocioGuardado:
+    slug = usuario.negocio_slug
+    antes = repo.obtener_negocio(slug)
+    if antes is None:
+        raise HTTPException(status_code=404, detail="Negocio no encontrado")
+    cambios = datos.a_datos()
+    detalle = diferencias(antes, cambios)
+    if not detalle["campos"]:
+        return NegocioGuardado(
+            negocio=NegocioVista(**vista(antes)),
+            citas_fuera_de_horario=_citas_fuera_de_horario(repo, antes),
+        )
+    repo.actualizar_negocio(slug, cambios)
+    cuentas.registrar(usuario, "negocio.editar", f"negocio:{slug}", detalle)
+    despues = repo.obtener_negocio(slug)
+    return NegocioGuardado(
+        negocio=NegocioVista(**vista(despues)),
+        citas_fuera_de_horario=_citas_fuera_de_horario(repo, despues),
+    )
+
+
+def _citas_fuera_de_horario(repo, negocio) -> int:
+    hoy = date.today().isoformat()
+    return sum(
+        1
+        for c in repo.agenda(negocio.slug).listar()
+        if c.fecha >= hoy and c.hora not in negocio.horas_del_dia(date.fromisoformat(c.fecha))
+    )
+
+
+class CitasResumen(BaseModel):
+    proximos_7_dias: int
+    por_confirmar: int
+    este_mes: int
+    canceladas_este_mes: int
+    por_dia: list[dict[str, str | int]]
+
+
+class ConversacionesResumen(BaseModel):
+    este_mes: int
+    derivadas_este_mes: int
+    resueltas_solo_por_el_asistente: int
+    en_espera: int
+
+
+class ResumenOut(BaseModel):
+    citas: CitasResumen
+    conversaciones: ConversacionesResumen
+
+
+@router.get("/resumen", response_model=ResumenOut)
+def ver_resumen(usuario: AdminDep, repo: RepoDep) -> ResumenOut:
+    return ResumenOut(**repo.resumen(usuario.negocio_slug, date.today()))
