@@ -5,14 +5,16 @@ mientras tanto; al resolverla, vuelve a atender si el cliente escribe.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import settings
 from app.modelos import ConversacionDB, MensajeDB, UsuarioDB
 from app.repositorio import ConflictoConversacion, Repositorio
+from app.whatsapp import ClienteWhatsApp, ErrorEnvio, enviar_mensaje
 
 # Lo que se muestra de una conversación: los turnos con texto. Las llamadas a herramientas
 # y sus resultados son internos del asistente.
@@ -26,6 +28,14 @@ class NoEncontrada(Exception):
 
 class EstadoIncorrecto(Exception):
     """La conversación no está derivada, así que no admite esa acción."""
+
+
+class VentanaCerrada(Exception):
+    """Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no deja escribirle."""
+
+
+class EnvioFallido(Exception):
+    """No se pudo entregar la respuesta por WhatsApp. El texto se puede mostrar al personal."""
 
 
 @dataclass
@@ -47,6 +57,9 @@ class Resumen:
     actualizada_en: datetime
     vista_previa: str
     mensajes: int
+    canal: str = "web"
+    contacto: str | None = None
+    contacto_nombre: str | None = None
 
 
 @dataclass
@@ -57,6 +70,9 @@ class Detalle:
     derivada_en: datetime | None
     resuelta_en: datetime | None
     mensajes: list[MensajeVisible]
+    canal: str = "web"
+    contacto: str | None = None
+    contacto_nombre: str | None = None
 
 
 def _visibles():
@@ -64,9 +80,12 @@ def _visibles():
 
 
 class Bandeja:
-    def __init__(self, fabrica: sessionmaker[Session]):
+    def __init__(
+        self, fabrica: sessionmaker[Session], cliente_whatsapp: ClienteWhatsApp | None = None
+    ):
         self._fabrica = fabrica
         self._repo = Repositorio(fabrica)
+        self._whatsapp = cliente_whatsapp
 
     def listar(
         self,
@@ -108,6 +127,9 @@ class Bandeja:
             conv.actualizada_en,
             (ultimo or "")[:140],
             total or 0,
+            conv.canal,
+            conv.contacto,
+            conv.contacto_nombre,
         )
 
     def detalle(self, slug: str, conversacion_id: str) -> Detalle | None:
@@ -131,6 +153,9 @@ class Bandeja:
                 conv.derivada_en,
                 conv.resuelta_en,
                 mensajes,
+                conv.canal,
+                conv.contacto,
+                conv.contacto_nombre,
             )
 
     def responder(self, slug: str, conversacion_id: str, usuario_id: int, texto: str) -> int:
@@ -141,6 +166,9 @@ class Bandeja:
         cargada = self._repo.cargar_conversacion(slug, conversacion_id)
         if cargada is None:
             raise NoEncontrada
+        if not cargada[1]:
+            raise EstadoIncorrecto
+        self._enviar_por_whatsapp(slug, conversacion_id, texto)
         turno = {"rol": "persona", "texto": texto, "autor_id": usuario_id}
         for intento in range(3):
             historial, derivada = cargada
@@ -157,6 +185,36 @@ class Bandeja:
                 if cargada is None:
                     raise NoEncontrada from None
         raise AssertionError("inalcanzable")
+
+    def _enviar_por_whatsapp(self, slug: str, conversacion_id: str, texto: str) -> None:
+        """Si el cliente escribió por WhatsApp, la respuesta tiene que llegarle ahí.
+
+        Se envía antes de guardar: si falla, no queda en la conversación un mensaje que el
+        cliente nunca recibió, y el personal ve el motivo.
+        """
+        with self._fabrica() as sesion:
+            conv = self._de_este_negocio(sesion, slug, conversacion_id)
+            if conv is None or conv.canal != "whatsapp" or not conv.contacto:
+                return
+            contacto = conv.contacto
+            ultimo_del_cliente = sesion.scalar(
+                select(func.max(MensajeDB.creado_en)).where(
+                    MensajeDB.conversacion_id == conversacion_id, MensajeDB.rol == "usuario"
+                )
+            )
+        ventana = timedelta(hours=settings.whatsapp_ventana_horas)
+        if (
+            ultimo_del_cliente is None
+            or datetime.now(UTC) - _con_zona(ultimo_del_cliente) > ventana
+        ):
+            raise VentanaCerrada
+        numero = self._repo.numero_de_whatsapp(slug)
+        if self._whatsapp is None or numero is None:
+            raise EnvioFallido("Este negocio no tiene WhatsApp configurado.")
+        try:
+            enviar_mensaje(self._whatsapp, numero, contacto, texto)
+        except ErrorEnvio as error:
+            raise EnvioFallido(str(error)) from None
 
     def resolver(self, slug: str, conversacion_id: str, usuario_id: int) -> None:
         with self._fabrica() as sesion:
@@ -212,4 +270,11 @@ def _clave_espera(conv: ConversacionDB) -> datetime:
     return _con_zona(conv.derivada_en or conv.actualizada_en)
 
 
-__all__ = ["Bandeja", "ConflictoConversacion", "EstadoIncorrecto", "NoEncontrada"]
+__all__ = [
+    "Bandeja",
+    "ConflictoConversacion",
+    "EnvioFallido",
+    "EstadoIncorrecto",
+    "NoEncontrada",
+    "VentanaCerrada",
+]

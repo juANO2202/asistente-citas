@@ -1,8 +1,7 @@
 # Asistente de citas con IA
 
 Asistente de atención al cliente para negocios pequeños (empezando por consultorios
-odontológicos). Responde consultas, muestra disponibilidad y agenda citas por chat web y,
-próximamente, WhatsApp.
+odontológicos). Responde consultas, muestra disponibilidad y agenda citas por chat web y WhatsApp.
 
 ## Stack
 - **Backend:** Python 3.13, FastAPI, agente con tool calling independiente del proveedor (Gemini y Claude), SQLAlchemy, Alembic, PostgreSQL
@@ -61,6 +60,39 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
   sobreviven a un reinicio del servidor. Los `sesion_id` los genera el servidor: uno desconocido, o de otro
   negocio, abre una conversación nueva.
 
+## WhatsApp
+Los clientes escriben al número de WhatsApp Business del negocio; el mismo asistente les responde y,
+si deriva, el personal contesta desde la bandeja del panel.
+
+1. **En Meta** (developers.facebook.com): crea una app de tipo Business con el producto WhatsApp, agrega el número
+   del negocio y crea un token permanente de un usuario del sistema. De ahí salen el *Phone number ID*, el
+   *token de acceso* y el *secreto de la app*.
+2. **En `backend/.env`:** `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` y un `WHATSAPP_VERIFY_TOKEN` que
+   inventas tú (ver `.env.example`). Sin secreto y token de verificación el webhook responde 503.
+3. **Vincula el número:** `python -m app.vincular_whatsapp <slug> <phone-number-id>`.
+4. **Webhook en Meta:** URL `https://<tu-dominio>/whatsapp/webhook` (debe ser HTTPS y público; para probar desde tu
+   PC hace falta un túnel), con el mismo token de verificación, suscrito al campo `messages`.
+
+Cómo funciona:
+- **Firma:** cada aviso se acepta solo si su `X-Hub-Signature-256` coincide con el HMAC del cuerpo exacto y el
+  secreto de la app. Sin firma válida no se lee nada.
+- **Respuesta rápida:** el webhook anota el mensaje y devuelve 200; la IA responde en segundo plano. Meta
+  reintenta los avisos, así que cada `wamid` se atiende una sola vez (`whatsapp_recibidos`).
+- **Conversaciones:** hay una por contacto. Sigue abierta mientras haya actividad en `WHATSAPP_VENTANA_HORAS` (24 h) o
+  mientras espere a una persona; después el cliente empieza una nueva, y así el historial que paga la IA no crece
+  sin límite. El asistente ya sabe el número del cliente y no se lo pide.
+- **Tope:** cada contacto puede mandar `WHATSAPP_MAX_MENSAJES` (20) cada `WHATSAPP_MAX_MINUTOS` (10); lo que
+  sobra se descarta, porque cada mensaje es una llamada a la IA.
+- **Personal:** responder una conversación de WhatsApp la envía al cliente. WhatsApp solo permite mensajes libres
+  hasta 24 h después del último mensaje del cliente; pasado ese plazo el panel lo dice y no envía. Si el envío
+  falla, el mensaje no se guarda y el panel muestra el motivo.
+- **Solo texto:** una foto o un audio recibe un aviso de que por ahora solo se leen mensajes de texto.
+
+Sin cuenta de Meta se puede probar todo el recorrido: pon `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y
+`WHATSAPP_ENVIO=consola` en `backend/.env`, reinicia el backend y ejecuta
+`python -m app.simular_whatsapp "¿Cuánto cuesta una limpieza?"`. El aviso se firma como el de Meta y la
+respuesta sale en el registro del backend. El modo consola solo existe con `ENTORNO=desarrollo`.
+
 ## Demos por negocio
 Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). `info` es solo el texto libre
 (dirección, formas de pago...); los `servicios` y el `horario` van aparte, y el asistente recibe una ficha armada
@@ -95,5 +127,6 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Panel del dueño: editar servicios, precios y horarios; resumen de métricas
 - [ ] Gestionar usuarios del personal desde el panel (hoy: `python -m app.crear_usuario`)
 - [ ] RAG con la información de cada negocio
-- [ ] WhatsApp Cloud API
-- [ ] Panel del negocio
+- [x] WhatsApp Cloud API: webhook firmado, mismo asistente, respuestas del personal desde la bandeja
+- [ ] Probar WhatsApp con una cuenta real de Meta (hoy: avisos simulados y el envío contra un servidor falso)
+- [ ] Plantillas de WhatsApp para escribir al cliente pasadas las 24 horas

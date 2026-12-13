@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCheck, Inbox, Send, UserRound } from "lucide-react";
+import { ArrowLeft, CheckCheck, Inbox, MessageCircle, Send, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ErrorApi,
@@ -16,6 +16,12 @@ import { Texto } from "./Chat";
 // La lista y la conversación abierta se refrescan solas: así se ve cuando el cliente escribe.
 const LISTA_CADA_MS = 10_000;
 const DETALLE_CADA_MS = 5_000;
+
+/** Quién escribe: en WhatsApp, su nombre de perfil y su número; en la web, solo "Cliente". */
+function etiquetaCliente(c: { canal: "web" | "whatsapp"; contacto: string | null; contacto_nombre: string | null }) {
+  if (c.canal !== "whatsapp" || !c.contacto) return "Cliente";
+  return ["WhatsApp", c.contacto_nombre, `+${c.contacto}`].filter(Boolean).join(" · ");
+}
 
 function hace(iso: string | null): string {
   if (!iso) return "";
@@ -117,11 +123,15 @@ export function Bandeja({ alSalir }: Props) {
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-[11px] text-ink-3">
-                  <span className="flex items-center gap-1 font-medium text-accent">
-                    <UserRound className="size-3" aria-hidden />
-                    Cliente
+                  <span className="flex min-w-0 items-center gap-1 font-medium text-accent">
+                    {c.canal === "whatsapp" ? (
+                      <MessageCircle className="size-3 shrink-0" aria-hidden />
+                    ) : (
+                      <UserRound className="size-3 shrink-0" aria-hidden />
+                    )}
+                    <span className="truncate">{etiquetaCliente(c)}</span>
                   </span>
-                  <span>{hace(filtro === "derivada" ? c.derivada_en : c.resuelta_en)}</span>
+                  <span className="shrink-0">{hace(filtro === "derivada" ? c.derivada_en : c.resuelta_en)}</span>
                 </div>
                 {c.motivo && <p className="mt-1.5 line-clamp-2 text-sm font-medium">{c.motivo}</p>}
                 <p className="mt-1 line-clamp-2 text-xs text-ink-2">{c.vista_previa}</p>
@@ -249,6 +259,12 @@ function Conversacion({
           <p className="text-xs text-ink-3">
             {abierta ? `Esperando ${hace(detalle.derivada_en)}` : `Resuelta ${hace(detalle.resuelta_en)}`}
           </p>
+          {detalle.canal === "whatsapp" && (
+            <p className="mt-1 text-xs text-ink-2">
+              {etiquetaCliente(detalle)}
+              {abierta && ". Tu respuesta le llega por WhatsApp, y solo se puede enviar hasta 24 horas después de su último mensaje."}
+            </p>
+          )}
         </div>
         {abierta && (
           <button

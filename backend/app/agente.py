@@ -1,5 +1,6 @@
 """Agente de atención: bucle de tool calling independiente del proveedor de IA."""
 
+import re
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Any
@@ -61,7 +62,7 @@ LIMITES_CITA = {"nombre": 120, "telefono": 30, "motivo": 300}
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
-def _prompt_sistema(negocio: Negocio) -> str:
+def _prompt_sistema(negocio: Negocio, canal: str = "web", telefono: str | None = None) -> str:
     hoy = date.today()
     reglas = [
         "Responde en español, breve y amable.",
@@ -80,11 +81,22 @@ def _prompt_sistema(negocio: Negocio) -> str:
             "personal del negocio, y así se lo dices al cliente."
         ),
     ]
+    if canal == "whatsapp":
+        reglas.append(
+            "Escribes por WhatsApp: mensajes cortos, sin tablas ni encabezados, y la negrita "
+            "se marca con un solo asterisco (*así*)."
+        )
+        # El número lo informa WhatsApp, no el cliente: solo se acepta si son dígitos.
+        if telefono and re.fullmatch(r"\d{6,20}", telefono):
+            reglas.append(
+                f"El cliente te escribe desde el número {telefono}: úsalo como teléfono de la "
+                "cita sin pedírselo (si quiere dejar otro, que lo diga)."
+            )
     if negocio.reglas_extra:
         reglas.append(negocio.reglas_extra)
     return (
         f"Eres el asistente virtual de {negocio.nombre}, {negocio.descripcion_asistente}. "
-        "Atiendes por chat.\nReglas:\n"
+        f"Atiendes por {'WhatsApp' if canal == 'whatsapp' else 'chat'}.\nReglas:\n"
         + "\n".join(f"- {r}" for r in reglas)
         + f"\nHoy es {DIAS[hoy.weekday()]} {hoy.isoformat()}."
     )
@@ -176,13 +188,15 @@ def responder(
     negocio: Negocio,
     proveedor: Proveedor | None = None,
     derivar: Callable[[str], None] | None = None,
+    canal: str = "web",
+    telefono: str | None = None,
 ) -> str:
     """Recibe el historial neutral, ejecuta herramientas si hace falta y devuelve el texto final.
 
     Agrega al historial los turnos intermedios para mantener la sesión.
     """
     proveedor = proveedor or obtener_proveedor()
-    sistema = _prompt_sistema(negocio)
+    sistema = _prompt_sistema(negocio, canal, telefono)
 
     for _ in range(settings.max_pasos_agente):
         resp = proveedor.generar(sistema, _para_proveedor(historial), HERRAMIENTAS)

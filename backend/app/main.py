@@ -8,8 +8,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app import auth, panel
-from app.agente import responder
+from app import auth, canal_whatsapp, panel
+from app.atencion import atender
 from app.config import settings
 from app.cuentas import Cuentas
 from app.db import SessionLocal
@@ -39,6 +39,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(panel.router)
+app.include_router(canal_whatsapp.router)
 
 
 class ChatIn(BaseModel):
@@ -62,11 +63,6 @@ class NovedadesOut(BaseModel):
     mensajes: list[MensajePersonal]
     estado: Literal["ia", "derivada", "resuelta"]
     hasta: int  # el cliente lo manda de vuelta como `desde` en la siguiente consulta
-
-
-AVISO_DERIVADA = (
-    "Tu conversación ya está con el personal del negocio. Te responderán en cuanto puedan."
-)
 
 
 def _negocio(repo: Repositorio, slug: str) -> Negocio:
@@ -98,30 +94,13 @@ def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
     # negocio) empieza una conversación nueva en vez de adoptar el id que mandó el cliente.
     cargada = repo.cargar_conversacion(slug, datos.sesion_id) if datos.sesion_id else None
     sesion_id = datos.sesion_id if cargada is not None else str(uuid4())
-    historial, ya_derivada = cargada or ([], False)
-    previos = len(historial)
-    historial.append({"rol": "usuario", "texto": datos.mensaje})
-
-    motivos: list[str] = []
-    if ya_derivada:
-        # Con una persona a cargo el asistente calla: se guarda el mensaje. Solo se avisa si
-        # nadie del personal ha escrito aún; si ya hay una persona conversando, no hace falta.
-        atendida = any(t["rol"] == "persona" for t in historial)
-        texto = "" if atendida else AVISO_DERIVADA
-        if texto:
-            historial.append({"rol": "asistente", "texto": texto, "llamadas": [], "crudo": None})
-    else:
-        texto = responder(historial, repo.agenda(slug), negocio, derivar=motivos.append)
-
     try:
-        repo.guardar_turnos(
-            slug, sesion_id, historial[previos:], previos, motivos[0] if motivos else None
-        )
+        texto, derivada = atender(repo, negocio, sesion_id, cargada, datos.mensaje)
     except ConflictoConversacion:
         raise HTTPException(
             status_code=409, detail="Otra respuesta de esta conversación está en curso."
         ) from None
-    return ChatOut(respuesta=texto, sesion_id=sesion_id, derivada=ya_derivada or bool(motivos))
+    return ChatOut(respuesta=texto, sesion_id=sesion_id, derivada=derivada)
 
 
 @app.get("/negocios/{slug}/chat/{sesion_id}/novedades", response_model=NovedadesOut)
