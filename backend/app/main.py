@@ -1,13 +1,17 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
+from pathlib import Path
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app import auth, panel
 from app.agente import responder
+from app.config import settings
+from app.cuentas import Cuentas
 from app.db import SessionLocal
+from app.main_deps import RepoDep, obtener_repositorio  # noqa: F401
 from app.negocio import Negocio, leer_jsons
 from app.repositorio import ConflictoConversacion, Repositorio
 
@@ -16,23 +20,23 @@ from app.repositorio import ConflictoConversacion, Repositorio
 async def ciclo_de_vida(app: FastAPI):
     # Agrega los negocios de ejemplo que falten. Requiere haber aplicado las migraciones.
     Repositorio(SessionLocal).sembrar(leer_jsons())
+    # Cuentas de demostración: solo si ENTORNO=desarrollo y existe el archivo local.
+    Cuentas(SessionLocal).sembrar_demo(
+        Path(__file__).resolve().parent.parent / "data" / "usuarios-demo.json"
+    )
     yield
 
 
 app = FastAPI(title="Asistente de citas", version="0.3.0", lifespan=ciclo_de_vida)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=settings.origenes_permitidos,
+    allow_credentials=True,  # el panel usa la cookie de sesión
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-def obtener_repositorio() -> Repositorio:
-    return Repositorio(SessionLocal)
-
-
-RepoDep = Annotated[Repositorio, Depends(obtener_repositorio)]
+app.include_router(auth.router)
+app.include_router(panel.router)
 
 
 class ChatIn(BaseModel):

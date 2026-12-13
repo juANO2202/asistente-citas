@@ -1,0 +1,23 @@
+[
+  {
+    "email": "admin@consultorio-demo.test",
+    "nombre": "Admin Sonrisa (demo)",
+    "rol": "admin",
+    "negocio": "consultorio-demo",
+    "clave": "cambia-esta-clave-123"
+  },
+  {
+    "email": "recepcion@consultorio-demo.test",
+    "nombre": "Recepción Sonrisa (demo)",
+    "rol": "personal",
+    "negocio": "consultorio-demo",
+    "clave": "cambia-esta-clave-123"
+  },
+  {
+    "email": "admin@barberia-demo.test",
+    "nombre": "Admin Filo (demo)",
+    "rol": "admin",
+    "negocio": "barberia-demo",
+    "clave": "cambia-esta-clave-123"
+  }
+]

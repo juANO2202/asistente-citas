@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     # Coincide con docker-compose.yml.
     database_url: str = "postgresql+psycopg://citas:citas@localhost:5432/citas"
 
+    # "produccion" por defecto: las cuentas de demostración solo existen si el entorno es
+    # "desarrollo" (se fija en backend/.env) y la cookie de sesión exige HTTPS en producción.
+    entorno: Literal["desarrollo", "produccion"] = "produccion"
+    origenes_permitidos: list[str] = ["http://localhost:3000"]
+    sesion_horas: int = 12
+    max_intentos_login: int = 5
+    bloqueo_login_minutos: int = 15
+
     max_tokens: int = 1024
     max_pasos_agente: int = 6
 
