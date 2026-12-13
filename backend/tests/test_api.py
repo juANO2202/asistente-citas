@@ -1,8 +1,6 @@
 from datetime import date, timedelta
 
-import pytest
-
-from app import agente, main
+from app import agente
 from app.proveedores.base import Llamada, Respuesta
 
 
@@ -28,11 +26,6 @@ class ProveedorFalso:
 
     def generar(self, sistema, historial, herramientas):
         return next(self._respuestas)
-
-
-@pytest.fixture(autouse=True)
-def sin_sesiones_previas():
-    main.SESIONES.clear()
 
 
 def _agendar_por_chat(cliente, monkeypatch, slug: str, **extra):
@@ -91,3 +84,59 @@ def test_datos_demasiado_largos_se_rechazan_sin_error_de_base(cliente, repo, mon
     r = _agendar_por_chat(cliente, monkeypatch, "consultorio-demo", motivo="x" * 301)
     assert r.status_code == 200
     assert repo.agenda("consultorio-demo").listar() == []
+
+
+class ProveedorQueRecuerda:
+    """Responde con cuántos turnos del historial recibió, para comprobar que lo recuerda."""
+
+    nombre = "recuerda"
+
+    def __init__(self):
+        self.vistos: list[int] = []
+
+    def generar(self, sistema, historial, herramientas):
+        self.vistos.append(len(historial))
+        return Respuesta(texto=f"turnos: {len(historial)}")
+
+
+def _chat(cliente, slug, mensaje, sesion_id=None):
+    r = cliente.post(f"/negocios/{slug}/chat", json={"mensaje": mensaje, "sesion_id": sesion_id})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_la_conversacion_sobrevive_entre_peticiones(cliente, monkeypatch):
+    proveedor = ProveedorQueRecuerda()
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: proveedor)
+
+    primera = _chat(cliente, "consultorio-demo", "hola")
+    segunda = _chat(cliente, "consultorio-demo", "otra vez", primera["sesion_id"])
+
+    assert segunda["sesion_id"] == primera["sesion_id"]
+    assert proveedor.vistos == [1, 3]  # usuario / usuario + asistente + usuario
+
+
+def test_un_sesion_id_desconocido_empieza_una_conversacion_nueva(cliente, monkeypatch):
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: ProveedorQueRecuerda())
+    r = _chat(cliente, "consultorio-demo", "hola", "id-inventado-por-el-cliente")
+    assert r["sesion_id"] != "id-inventado-por-el-cliente"
+
+
+def test_no_se_puede_continuar_la_conversacion_de_otro_negocio(cliente, monkeypatch):
+    proveedor = ProveedorQueRecuerda()
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: proveedor)
+
+    ajena = _chat(cliente, "consultorio-demo", "hola")
+    propia = _chat(cliente, "barberia-demo", "hola", ajena["sesion_id"])
+
+    assert propia["sesion_id"] != ajena["sesion_id"]
+    assert proveedor.vistos == [1, 1]  # la barbería no vio el historial del consultorio
+
+
+def test_la_conversacion_con_herramientas_se_guarda_completa(cliente, repo, monkeypatch):
+    r = _agendar_por_chat(cliente, monkeypatch, "consultorio-demo")
+    historial = repo.cargar_historial("consultorio-demo", r.json()["sesion_id"])
+
+    assert [t["rol"] for t in historial] == ["usuario", "asistente", "herramienta", "asistente"]
+    assert historial[1]["llamadas"][0].nombre == "agendar_cita"
+    assert historial[2]["resultados"][0].contenido == "Cita agendada."

@@ -26,7 +26,9 @@ docker compose -f ..\docker-compose.yml up -d db   # PostgreSQL
 - Los JSON de `backend/data/` solo siembran la base. Cambios en un JSON existente se aplican con
   `python -m app.sembrar --actualizar`.
 - Una cita por negocio, día y hora: lo garantiza una restricción única en la base.
-- Los historiales de chat siguen en memoria y se pierden al reiniciar el servidor.
+- Las conversaciones (`conversaciones` y `mensajes`) se guardan completas, con las llamadas a herramientas, y
+  sobreviven a un reinicio del servidor. Los `sesion_id` los genera el servidor: uno desconocido, o de otro
+  negocio, abre una conversación nueva.
 
 ## Demos por negocio
 Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). Las demos de prospectos
@@ -51,7 +53,8 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Landing y chat web con agenda en vivo
 - [ ] Revisar la vista móvil en un dispositivo real
 - [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
-- [ ] Persistir los historiales de chat
+- [x] Persistir los historiales de chat
+- [ ] Estados de cita (por confirmar, confirmada, cancelada) y derivar conversaciones a una persona
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
 - [ ] Panel del negocio

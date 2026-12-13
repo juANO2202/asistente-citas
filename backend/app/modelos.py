@@ -2,14 +2,25 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
 # JSONB en PostgreSQL; JSON genérico en otros motores (las pruebas usan SQLite).
-JSON_FLEXIBLE = JSON().with_variant(JSONB(), "postgresql")
+# none_as_null: un valor None se guarda como NULL de SQL y no como el JSON `null`.
+JSON_FLEXIBLE = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
 
 
 class NegocioDB(Base):
@@ -44,3 +55,42 @@ class CitaDB(Base):
     hora: Mapped[str] = mapped_column(String(5))  # HH:MM
     motivo: Mapped[str] = mapped_column(String(300))
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ConversacionDB(Base):
+    """Un chat entre un cliente y el asistente de un negocio."""
+
+    __tablename__ = "conversaciones"
+    # Para la bandeja del negocio: sus conversaciones, las más recientes primero.
+    __table_args__ = (
+        Index("ix_conversaciones_negocio_actividad", "negocio_slug", "actualizada_en"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # es el sesion_id del chat
+    negocio_slug: Mapped[str] = mapped_column(
+        String(64), ForeignKey("negocios.slug", ondelete="CASCADE")
+    )
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actualizada_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class MensajeDB(Base):
+    """Un turno del historial neutral (ver app/proveedores/base.py), en orden."""
+
+    __tablename__ = "mensajes"
+    __table_args__ = (UniqueConstraint("conversacion_id", "orden", name="uq_mensaje_orden"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversacion_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("conversaciones.id", ondelete="CASCADE")
+    )
+    orden: Mapped[int]
+    rol: Mapped[str] = mapped_column(String(12))  # usuario | asistente | herramienta
+    texto: Mapped[str] = mapped_column(Text, default="")
+    llamadas: Mapped[list | None] = mapped_column(JSON_FLEXIBLE, default=None)  # del asistente
+    resultados: Mapped[list | None] = mapped_column(JSON_FLEXIBLE, default=None)  # de herramienta
+    # Turno original del proveedor, solo si hace falta reenviarlo tal cual (firmas de Gemini).
+    crudo: Mapped[dict | None] = mapped_column(JSON_FLEXIBLE, default=None)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

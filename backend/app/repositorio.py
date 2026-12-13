@@ -6,19 +6,50 @@ agente espera al proveedor de IA.
 """
 
 from datetime import date
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.modelos import CitaDB, NegocioDB
+from app.modelos import CitaDB, ConversacionDB, MensajeDB, NegocioDB
 from app.negocio import Cita, Negocio, desde_json
+from app.proveedores import crudo_a_json, crudo_desde_json
+from app.proveedores.base import Llamada, Resultado
 
 _CAMPOS_NEGOCIO = [c.name for c in NegocioDB.__table__.columns]
 
 
 def _a_negocio(fila: NegocioDB) -> Negocio:
     return desde_json({campo: getattr(fila, campo) for campo in _CAMPOS_NEGOCIO})
+
+
+class ConflictoConversacion(Exception):
+    """La conversación cambió mientras se generaba la respuesta (otra petición escribió antes)."""
+
+
+def _a_fila(orden: int, turno: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "orden": orden,
+        "rol": turno["rol"],
+        "texto": turno.get("texto", ""),
+        "llamadas": [vars(c) for c in turno["llamadas"]] if turno.get("llamadas") else None,
+        "resultados": [vars(r) for r in turno["resultados"]] if turno.get("resultados") else None,
+        "crudo": crudo_a_json(turno.get("crudo")),
+    }
+
+
+def _a_turno(fila: MensajeDB) -> dict[str, Any]:
+    if fila.rol == "usuario":
+        return {"rol": "usuario", "texto": fila.texto}
+    if fila.rol == "asistente":
+        return {
+            "rol": "asistente",
+            "texto": fila.texto,
+            "llamadas": [Llamada(**c) for c in fila.llamadas or []],
+            "crudo": crudo_desde_json(fila.crudo),
+        }
+    return {"rol": "herramienta", "resultados": [Resultado(**r) for r in fila.resultados or []]}
 
 
 class AgendaDB:
@@ -109,3 +140,59 @@ class Repositorio:
                 tocados.append(slug)
             sesion.commit()
         return tocados
+
+    def cargar_historial(self, slug: str, sesion_id: str) -> list[dict[str, Any]] | None:
+        """Historial neutral de una conversación de ese negocio, o None si no existe."""
+        with self._fabrica() as sesion:
+            existe = sesion.scalar(
+                select(ConversacionDB.id).where(
+                    ConversacionDB.id == sesion_id, ConversacionDB.negocio_slug == slug
+                )
+            )
+            if existe is None:
+                return None
+            filas = sesion.scalars(
+                select(MensajeDB)
+                .where(MensajeDB.conversacion_id == sesion_id)
+                .order_by(MensajeDB.orden)
+            )
+            return [_a_turno(f) for f in filas]
+
+    def guardar_turnos(
+        self, slug: str, sesion_id: str, turnos: list[dict[str, Any]], desde: int
+    ) -> None:
+        """Agrega los turnos nuevos al final de la conversación, creándola si hace falta.
+
+        `desde` es cuántos turnos tenía la conversación al leerla. Si otra petición escribió
+        mientras tanto, lanza ConflictoConversacion en vez de mezclar los dos historiales.
+        """
+        with self._fabrica() as sesion:
+            conv = sesion.scalar(
+                select(ConversacionDB)
+                .where(ConversacionDB.id == sesion_id, ConversacionDB.negocio_slug == slug)
+                .with_for_update()
+            )
+            if conv is None:
+                if desde != 0:
+                    raise ConflictoConversacion
+                conv = ConversacionDB(id=sesion_id, negocio_slug=slug)
+                sesion.add(conv)
+                try:
+                    sesion.flush()  # falla si ese id ya es de la conversación de otro negocio
+                except IntegrityError as error:
+                    sesion.rollback()
+                    raise ConflictoConversacion from error
+            else:
+                actuales = sesion.scalar(
+                    select(func.count()).where(MensajeDB.conversacion_id == sesion_id)
+                )
+                if actuales != desde:
+                    raise ConflictoConversacion
+            for i, turno in enumerate(turnos):
+                sesion.add(MensajeDB(conversacion_id=sesion_id, **_a_fila(desde + i, turno)))
+            conv.actualizada_en = func.now()
+            try:
+                sesion.commit()
+            except IntegrityError as error:
+                sesion.rollback()
+                raise ConflictoConversacion from error

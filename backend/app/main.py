@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from app.agente import responder
 from app.db import SessionLocal
 from app.negocio import Negocio, leer_jsons
-from app.repositorio import Repositorio
+from app.repositorio import ConflictoConversacion, Repositorio
 
 
 @asynccontextmanager
@@ -26,9 +26,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Los historiales de chat siguen en memoria: se pierden al reiniciar el servidor.
-SESIONES: dict[tuple[str, str], list] = {}
 
 
 def obtener_repositorio() -> Repositorio:
@@ -73,10 +70,20 @@ def obtener_negocio(slug: str, repo: RepoDep) -> dict:
 @app.post("/negocios/{slug}/chat", response_model=ChatOut)
 def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
     negocio = _negocio(repo, slug)
-    sesion_id = datos.sesion_id or str(uuid4())
-    historial = SESIONES.setdefault((slug, sesion_id), [])
+    # Los identificadores los genera el servidor: un sesion_id desconocido (o de otro
+    # negocio) empieza una conversación nueva en vez de adoptar el id que mandó el cliente.
+    historial = repo.cargar_historial(slug, datos.sesion_id) if datos.sesion_id else None
+    sesion_id = datos.sesion_id if historial is not None else str(uuid4())
+    historial = historial or []
+    previos = len(historial)
     historial.append({"rol": "usuario", "texto": datos.mensaje})
     texto = responder(historial, repo.agenda(slug), negocio)
+    try:
+        repo.guardar_turnos(slug, sesion_id, historial[previos:], previos)
+    except ConflictoConversacion:
+        raise HTTPException(
+            status_code=409, detail="Otra respuesta de esta conversación está en curso."
+        ) from None
     return ChatOut(respuesta=texto, sesion_id=sesion_id)
 
 
