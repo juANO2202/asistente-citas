@@ -30,6 +30,7 @@ from app.whatsapp import (
     enviar_mensaje,
     firma_valida,
     leer_entrantes,
+    leer_estados,
 )
 
 log = logging.getLogger("whatsapp")
@@ -107,6 +108,12 @@ async def recibir(
         payload = json.loads(cuerpo)
     except ValueError:
         raise HTTPException(status_code=400, detail="El cuerpo no es JSON") from None
+
+    for estado, codigo, titulo in leer_estados(payload):
+        if estado == "failed":
+            log.warning("WhatsApp no pudo entregar un mensaje (código %s): %s", codigo, titulo)
+        else:
+            log.info("Estado de un mensaje enviado: %s", estado)
 
     for negocio, entrante in await run_in_threadpool(_aceptar, repo, payload):
         tareas.add_task(atender_entrante, repo, cliente, negocio, entrante)

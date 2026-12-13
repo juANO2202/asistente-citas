@@ -63,6 +63,36 @@ def _cadena(objeto: Any, clave: str) -> str | None:
     return valor if isinstance(valor, str) and valor.strip() else None
 
 
+def leer_estados(payload: Any) -> list[tuple[str, int | None, str | None]]:
+    """Los avisos de entrega de Meta: (estado, código de error, título). Sin números ni textos.
+
+    Meta confirma cada envío con `sent`, `delivered` o `failed`; saber por qué falló es lo único
+    que explica un mensaje aceptado que nunca llega al cliente.
+    """
+    estados: list[tuple[str, int | None, str | None]] = []
+    entradas = payload.get("entry") if isinstance(payload, dict) else None
+    for entrada in entradas if isinstance(entradas, list) else []:
+        cambios = entrada.get("changes") if isinstance(entrada, dict) else None
+        for cambio in cambios if isinstance(cambios, list) else []:
+            valor = cambio.get("value") if isinstance(cambio, dict) else None
+            lista = valor.get("statuses") if isinstance(valor, dict) else None
+            for estado in lista if isinstance(lista, list) else []:
+                if not isinstance(estado, dict) or not isinstance(estado.get("status"), str):
+                    continue
+                errores = estado.get("errors")
+                error = errores[0] if isinstance(errores, list) and errores else {}
+                error = error if isinstance(error, dict) else {}
+                codigo, titulo = error.get("code"), error.get("title")
+                estados.append(
+                    (
+                        estado["status"][:20],
+                        codigo if isinstance(codigo, int) else None,
+                        titulo[:120] if isinstance(titulo, str) else None,
+                    )
+                )
+    return estados
+
+
 def leer_entrantes(payload: Any) -> list[Entrante]:
     """Los mensajes de un aviso de Meta. Lo que no tenga la forma esperada se descarta."""
     entrantes: list[Entrante] = []
