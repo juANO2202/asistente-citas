@@ -33,6 +33,13 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
   resueltas; entonces el asistente vuelve a atender si el cliente escribe, con lo que dijo el personal como
   contexto. Leer, responder y resolver quedan en `auditoria` (sin copiar el texto del cliente). Hay un
   límite de 1000 caracteres por respuesta.
+- **Resumen y "Mi negocio" (solo administrador):** el resumen muestra las citas por confirmar, las del mes y
+  de los próximos 7 días, y cuántas conversaciones resolvió el asistente sin ayuda. "Mi negocio" edita el nombre,
+  el saludo, la información general, los servicios con su precio (texto libre: "$30", "desde $15"), el horario
+  (hasta 3 tramos por día), la duración de las citas, las preguntas sugeridas y las reglas propias del asistente.
+  Lo guardado lo usa el asistente en su siguiente respuesta y se ve en la página pública. El personal no ve
+  estas pestañas. Cada cambio queda en `auditoria`, y los de precio con el valor anterior. Si el nuevo horario
+  deja fuera citas ya agendadas, el panel avisa cuántas (no se cancelan).
 - **Seguridad:** claves con argon2; sesión en una cookie `HttpOnly` (se guarda solo el hash del token, vence a
   las 12 h); 5 claves erróneas bloquean la cuenta 15 minutos; el negocio sale siempre de la cuenta, nunca de la
   URL; los POST de otros orígenes se rechazan. En producción la cookie exige HTTPS, y el frontend y la API deben
@@ -55,7 +62,10 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
   negocio, abre una conversación nueva.
 
 ## Demos por negocio
-Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). Las demos de prospectos
+Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). `info` es solo el texto libre
+(dirección, formas de pago...); los `servicios` y el `horario` van aparte, y el asistente recibe una ficha armada
+con los tres. Un JSON antiguo que aún repita servicios y horario dentro de `info` funciona, pero el asistente
+los leería dos veces: pásalos a `servicios` y `horario`. Las demos de prospectos
 reales van en `backend/data/privado/`, carpeta ignorada por git. Con ambos servidores encendidos:
 - `http://localhost:3000/demo`: lista de demos
 - `http://localhost:3000/demo/<slug>`: chat y agenda de un negocio (sin indexar en buscadores)
@@ -81,7 +91,8 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Estados de cita (por confirmar, confirmada, cancelada) y derivación de conversaciones a una persona
 - [x] Inicio de sesión del negocio y agenda del panel (confirmar, cancelar, reactivar citas)
 - [x] Bandeja de conversaciones derivadas: leer, responder como persona y resolver
-- [ ] Panel del dueño: editar servicios, precios y horarios; métricas
+- [x] Panel del dueño: editar servicios, precios y horarios; resumen de métricas
+- [ ] Gestionar usuarios del personal desde el panel (hoy: `python -m app.crear_usuario`)
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
 - [ ] Panel del negocio

@@ -41,8 +41,16 @@ def usuario_de_negocio(usuario: Annotated[Usuario, Depends(usuario_actual)]) -> 
     return usuario
 
 
+def admin_de_negocio(usuario: Annotated[Usuario, Depends(usuario_de_negocio)]) -> Usuario:
+    """Solo el administrador: precios, horarios, información y métricas no son del personal."""
+    if usuario.rol != "admin":
+        raise HTTPException(status_code=403, detail="Solo el administrador puede hacer esto")
+    return usuario
+
+
 UsuarioDep = Annotated[Usuario, Depends(usuario_actual)]
 UsuarioNegocioDep = Annotated[Usuario, Depends(usuario_de_negocio)]
+AdminDep = Annotated[Usuario, Depends(admin_de_negocio)]
 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(verificar_origen)])
 

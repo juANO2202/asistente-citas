@@ -43,6 +43,13 @@ Panel del negocio (Next.js) ──► FastAPI
 - **Respuestas al cliente:** el chat consulta `GET /negocios/{slug}/chat/{sesion_id}/novedades` cada 4 s mientras
   la conversación está derivada. El `sesion_id` aleatorio hace de llave; el cliente manda de vuelta el último
   turno recibido, así cada respuesta llega una sola vez. Más adelante, WhatsApp reemplaza esta consulta.
+- **Lo que sabe el asistente de un negocio:** `Negocio.ficha()` junta el texto libre (`info`) con los servicios y
+  el horario estructurados que edita el administrador. Así lo que el asistente diga no puede contradecir lo que
+  hay en el panel. El precio de un servicio es texto libre, porque hay precios como "desde $15".
+- **Edición del negocio:** `app/edicion.py` concentra los límites de lo que entra (largos, horario válido y
+  sin superposiciones, tramos que caben una cita). Esos textos llegan al prompt del asistente, así que no se
+  aceptan campos de más (el slug, el rubro y cómo se presenta el asistente no se editan). Un negocio con datos
+  antiguos que no cumplan los límites igual se puede abrir en el panel para corregirlo.
 - **Acceso:** el chat público no pide sesión; todo lo de `/panel` sí. Se usa una cookie de sesión opaca y
   revocable (no un JWT): cerrar sesión o desactivar una cuenta surte efecto al instante. Roles y permisos en
   `docs/roles.md`; lo que el panel cambia queda en `auditoria`.

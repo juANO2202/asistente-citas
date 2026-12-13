@@ -12,12 +12,25 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import metricas
 from app.modelos import ESTADOS_CITA, CitaDB, ConversacionDB, MensajeDB, NegocioDB
 from app.negocio import Cita, Negocio, desde_json
 from app.proveedores import crudo_a_json, crudo_desde_json
 from app.proveedores.base import Llamada, Resultado
 
 _CAMPOS_NEGOCIO = [c.name for c in NegocioDB.__table__.columns]
+CAMPOS_EDITABLES = frozenset(
+    {
+        "nombre",
+        "saludo",
+        "sugerencias",
+        "info",
+        "reglas_extra",
+        "duracion_min",
+        "servicios",
+        "horario",
+    }
+)
 
 
 def _a_negocio(fila: NegocioDB) -> Negocio:
@@ -142,6 +155,22 @@ class Repositorio:
         with self._fabrica() as sesion:
             fila = sesion.get(NegocioDB, slug)
             return _a_negocio(fila) if fila else None
+
+    def actualizar_negocio(self, slug: str, cambios: dict[str, Any]) -> bool:
+        """Guarda lo que editó el administrador. Solo toca los campos editables."""
+        with self._fabrica() as sesion:
+            fila = sesion.get(NegocioDB, slug)
+            if fila is None:
+                return False
+            for campo, valor in cambios.items():
+                if campo not in CAMPOS_EDITABLES:
+                    raise ValueError(f"Campo no editable: {campo}")
+                setattr(fila, campo, valor)
+            sesion.commit()
+            return True
+
+    def resumen(self, slug: str, hoy: date) -> dict:
+        return metricas.resumen(self._fabrica, slug, hoy)
 
     def agenda(self, slug: str) -> AgendaDB:
         return AgendaDB(self._fabrica, slug)

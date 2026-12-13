@@ -91,7 +91,14 @@ async function pedirConSesion<T>(ruta: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const cuerpo = await res.json().catch(() => null);
-    throw new ErrorApi(res.status, typeof cuerpo?.detail === "string" ? cuerpo.detail : `Error ${res.status}`);
+    const detalle = cuerpo?.detail;
+    const mensaje =
+      typeof detalle === "string"
+        ? detalle
+        : Array.isArray(detalle) && typeof detalle[0]?.msg === "string"
+          ? detalle[0].msg
+          : `Error ${res.status}`;
+    throw new ErrorApi(res.status, mensaje);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -153,3 +160,48 @@ export const responderConversacion = (id: string, texto: string) =>
 
 export const resolverConversacion = (id: string) =>
   pedirConSesion<void>(`/panel/conversaciones/${encodeURIComponent(id)}/resolver`, { method: "POST" });
+
+// ---- Información del negocio y métricas (solo administrador) ----
+
+export type ServicioNegocio = { nombre: string; precio: string; descripcion: string };
+
+export type NegocioEditable = {
+  slug: string;
+  rubro: string;
+  nombre: string;
+  saludo: string;
+  sugerencias: string[];
+  info: string;
+  reglas_extra: string;
+  duracion_min: number;
+  servicios: ServicioNegocio[];
+  // día de la semana ("0" = lunes ... "6") -> tramos [apertura, cierre]; un día ausente está cerrado
+  horario: Record<string, [string, string][]>;
+};
+
+export type CambiosNegocio = Omit<NegocioEditable, "slug" | "rubro">;
+
+export type NegocioGuardado = { negocio: NegocioEditable; citas_fuera_de_horario: number };
+
+export type ResumenPanel = {
+  citas: {
+    proximos_7_dias: number;
+    por_confirmar: number;
+    este_mes: number;
+    canceladas_este_mes: number;
+    por_dia: { fecha: string; total: number }[];
+  };
+  conversaciones: {
+    este_mes: number;
+    derivadas_este_mes: number;
+    resueltas_solo_por_el_asistente: number;
+    en_espera: number;
+  };
+};
+
+export const miNegocio = () => pedirConSesion<NegocioEditable>("/panel/negocio");
+
+export const guardarNegocio = (cambios: CambiosNegocio) =>
+  pedirConSesion<NegocioGuardado>("/panel/negocio", { method: "PUT", body: JSON.stringify(cambios) });
+
+export const resumenDelPanel = () => pedirConSesion<ResumenPanel>("/panel/resumen");

@@ -5,7 +5,14 @@
   "descripcion_asistente": "una clínica veterinaria",
   "saludo": "¡Hola! Soy el asistente de Veterinaria Patitas. Puedo informarte sobre servicios y horarios, o agendar la cita de tu mascota. ¿Cómo te ayudo?",
   "sugerencias": ["¿Cuánto cuesta la vacunación?", "¿Atienden los sábados?", "Quiero una cita para mi perro"],
-  "info": "Veterinaria Patitas (datos de ejemplo)\nHorario: lunes a viernes de 08:30 a 18:00. Sábados de 09:00 a 13:00. Domingos cerrado.\nServicios y precios:\n- Consulta general: $15\n- Vacunación (por dosis): $12\n- Desparasitación: $8\n- Baño y corte: desde $15\n- Esterilización: consultar según peso, requiere valoración previa\nFormas de pago: efectivo y transferencia.\nCada cita dura 30 minutos.",
+  "info": "Veterinaria Patitas (datos de ejemplo)\nFormas de pago: efectivo y transferencia.",
+  "servicios": [
+    {"nombre": "Consulta general", "precio": "$15"},
+    {"nombre": "Vacunación (por dosis)", "precio": "$12"},
+    {"nombre": "Desparasitación", "precio": "$8"},
+    {"nombre": "Baño y corte", "precio": "desde $15"},
+    {"nombre": "Esterilización", "precio": "consultar según peso, requiere valoración previa"}
+  ],
   "duracion_min": 30,
   "horario": {
     "0": [["08:30", "18:00"]],
