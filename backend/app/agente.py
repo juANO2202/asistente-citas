@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 from app.config import settings
-from app.negocio import Agenda, Cita, Negocio
+from app.negocio import AgendaPuerto, Cita, Negocio
 from app.proveedores import obtener_proveedor
 from app.proveedores.base import Proveedor, Resultado
 
@@ -40,6 +40,9 @@ HERRAMIENTAS: list[dict[str, Any]] = [
     },
 ]
 
+# Debe coincidir con los largos de las columnas de `citas` (app/modelos.py).
+LIMITES_CITA = {"nombre": 120, "telefono": 30, "motivo": 300}
+
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
@@ -72,7 +75,7 @@ def _leer_fecha(texto: Any) -> date | None:
 
 
 def ejecutar_herramienta(
-    nombre: str, args: dict[str, Any], agenda: Agenda, negocio: Negocio
+    nombre: str, args: dict[str, Any], agenda: AgendaPuerto, negocio: Negocio
 ) -> str:
     if nombre == "consultar_info_negocio":
         return negocio.info
@@ -88,9 +91,14 @@ def ejecutar_herramienta(
 
     if nombre == "agendar_cita":
         try:
-            cita = Cita(**args)
+            # El modelo a veces manda el teléfono como número: se normaliza todo a texto.
+            cita = Cita(**{k: str(v).strip() for k, v in args.items()})
         except TypeError:
             return "Faltan datos para agendar. Pide nombre, teléfono, fecha, hora y motivo."
+        if not all(vars(cita).values()):
+            return "Faltan datos para agendar. Pide nombre, teléfono, fecha, hora y motivo."
+        if any(len(getattr(cita, campo)) > tope for campo, tope in LIMITES_CITA.items()):
+            return "Algún dato es demasiado largo. Pide al cliente que lo resuma."
         dia = _leer_fecha(cita.fecha)
         if dia is None or dia < date.today():
             return "Fecha inválida o pasada. Pide otra fecha."
@@ -105,7 +113,7 @@ def ejecutar_herramienta(
 
 def responder(
     historial: list[dict[str, Any]],
-    agenda: Agenda,
+    agenda: AgendaPuerto,
     negocio: Negocio,
     proveedor: Proveedor | None = None,
 ) -> str:

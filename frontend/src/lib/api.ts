@@ -2,7 +2,6 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Cita = {
   nombre: string;
-  telefono: string;
   fecha: string; // AAAA-MM-DD
   hora: string; // HH:MM
   motivo: string;

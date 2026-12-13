@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     # Haiku: rápido y barato para atención al cliente. Sonnet para casos complejos.
     modelo_claude: str = "claude-haiku-5-5"
 
+    # Coincide con docker-compose.yml.
+    database_url: str = "postgresql+psycopg://citas:citas@localhost:5432/citas"
+
     max_tokens: int = 1024
     max_pasos_agente: int = 6
 

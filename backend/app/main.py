@@ -1,13 +1,25 @@
+from contextlib import asynccontextmanager
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app.agente import responder
-from app.negocio import Agenda, Negocio, cargar_negocios
+from app.db import SessionLocal
+from app.negocio import Negocio, leer_jsons
+from app.repositorio import Repositorio
 
-app = FastAPI(title="Asistente de citas", version="0.2.0")
+
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI):
+    # Agrega los negocios de ejemplo que falten. Requiere haber aplicado las migraciones.
+    Repositorio(SessionLocal).sembrar(leer_jsons())
+    yield
+
+
+app = FastAPI(title="Asistente de citas", version="0.3.0", lifespan=ciclo_de_vida)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -15,10 +27,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Estado en memoria para las demos. Fase siguiente: PostgreSQL.
-NEGOCIOS: dict[str, Negocio] = cargar_negocios()
-AGENDAS: dict[str, Agenda] = {slug: Agenda() for slug in NEGOCIOS}
+# Los historiales de chat siguen en memoria: se pierden al reiniciar el servidor.
 SESIONES: dict[tuple[str, str], list] = {}
+
+
+def obtener_repositorio() -> Repositorio:
+    return Repositorio(SessionLocal)
+
+
+RepoDep = Annotated[Repositorio, Depends(obtener_repositorio)]
 
 
 class ChatIn(BaseModel):
@@ -31,8 +48,8 @@ class ChatOut(BaseModel):
     sesion_id: str
 
 
-def _negocio(slug: str) -> Negocio:
-    negocio = NEGOCIOS.get(slug)
+def _negocio(repo: Repositorio, slug: str) -> Negocio:
+    negocio = repo.obtener_negocio(slug)
     if negocio is None:
         raise HTTPException(status_code=404, detail="Negocio no encontrado")
     return negocio
@@ -44,26 +61,30 @@ def salud() -> dict[str, str]:
 
 
 @app.get("/negocios")
-def listar_negocios() -> list[dict]:
-    return [n.publico() for n in NEGOCIOS.values()]
+def listar_negocios(repo: RepoDep) -> list[dict]:
+    return [n.publico() for n in repo.listar_negocios()]
 
 
 @app.get("/negocios/{slug}")
-def obtener_negocio(slug: str) -> dict:
-    return _negocio(slug).publico()
+def obtener_negocio(slug: str, repo: RepoDep) -> dict:
+    return _negocio(repo, slug).publico()
 
 
 @app.post("/negocios/{slug}/chat", response_model=ChatOut)
-def chat(slug: str, datos: ChatIn) -> ChatOut:
-    negocio = _negocio(slug)
+def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
+    negocio = _negocio(repo, slug)
     sesion_id = datos.sesion_id or str(uuid4())
     historial = SESIONES.setdefault((slug, sesion_id), [])
     historial.append({"rol": "usuario", "texto": datos.mensaje})
-    texto = responder(historial, AGENDAS[slug], negocio)
+    texto = responder(historial, repo.agenda(slug), negocio)
     return ChatOut(respuesta=texto, sesion_id=sesion_id)
 
 
 @app.get("/negocios/{slug}/citas")
-def citas(slug: str) -> list[dict]:
-    _negocio(slug)
-    return [c.__dict__ for c in AGENDAS[slug].citas]
+def citas(slug: str, repo: RepoDep) -> list[dict]:
+    """Agenda pública de la demo. Sin teléfono: este endpoint no tiene autenticación."""
+    _negocio(repo, slug)
+    return [
+        {"nombre": c.nombre, "fecha": c.fecha, "hora": c.hora, "motivo": c.motivo}
+        for c in repo.agenda(slug).listar()
+    ]

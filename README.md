@@ -15,8 +15,18 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\pip install -e . --group dev
 copy ..\.env.example .env   # completar GEMINI_API_KEY (gratis) o ANTHROPIC_API_KEY
-.\.venv\Scripts\uvicorn app.main:app --reload
+docker compose -f ..\docker-compose.yml up -d db   # PostgreSQL
+.\.venv\Scripts\alembic upgrade head              # crea las tablas
+.\.venv\Scripts\uvicorn app.main:app --reload     # al arrancar carga los negocios que falten
 ```
+
+## Base de datos
+- Las tablas se manejan con Alembic (`backend/alembic/versions/`). Tras cambiar `app/modelos.py`:
+  `alembic revision --autogenerate -m "descripcion"` y revisar el archivo generado.
+- Los JSON de `backend/data/` solo siembran la base. Cambios en un JSON existente se aplican con
+  `python -m app.sembrar --actualizar`.
+- Una cita por negocio, día y hora: lo garantiza una restricción única en la base.
+- Los historiales de chat siguen en memoria y se pierden al reiniciar el servidor.
 
 ## Demos por negocio
 Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). Las demos de prospectos
@@ -32,13 +42,16 @@ cd backend
 .\.venv\Scripts\python -m pytest
 .\.venv\Scripts\python -m ruff check .
 ```
+Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL, con una base aparte
+(se borra en cada prueba): `$env:TEST_DATABASE_URL = "postgresql+psycopg://citas:citas@localhost:5432/citas_test"`.
 
 ## Estado
 - [x] Agente base con 3 herramientas (info, disponibilidad, agendar)
 - [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
 - [x] Landing y chat web con agenda en vivo
 - [ ] Revisar la vista móvil en un dispositivo real
-- [ ] Persistencia en PostgreSQL y multi-negocio
+- [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
+- [ ] Persistir los historiales de chat
 - [ ] RAG con la información de cada negocio
 - [ ] WhatsApp Cloud API
 - [ ] Panel del negocio

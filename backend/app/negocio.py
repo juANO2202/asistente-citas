@@ -2,13 +2,15 @@
 
 Cada negocio se define en un JSON dentro de `backend/data/negocios/` (ejemplos públicos) o de
 `backend/data/privado/` (demos de prospectos reales; esa carpeta no se sube a git).
-La agenda vive en memoria por ahora; la siguiente fase la pasa a PostgreSQL.
+Los JSON son la fuente para sembrar la base de datos (`python -m app.sembrar`); en ejecución
+los negocios y las citas se leen de PostgreSQL (ver `app/repositorio.py`).
 """
 
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Protocol
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 CARPETAS = [DATA / "negocios", DATA / "privado"]
@@ -50,7 +52,7 @@ class Negocio:
         }
 
 
-def _desde_json(datos: dict) -> Negocio:
+def desde_json(datos: dict) -> Negocio:
     return Negocio(
         slug=datos["slug"],
         nombre=datos["nombre"],
@@ -65,15 +67,21 @@ def _desde_json(datos: dict) -> Negocio:
     )
 
 
-def cargar_negocios(carpetas: list[Path] | None = None) -> dict[str, Negocio]:
-    negocios: dict[str, Negocio] = {}
+def leer_jsons(carpetas: list[Path] | None = None) -> dict[str, dict]:
+    """Lee los JSON de negocios (slug -> datos crudos), validando que cada uno sea correcto."""
+    datos_por_slug: dict[str, dict] = {}
     for carpeta in carpetas or CARPETAS:
         if not carpeta.is_dir():
             continue
         for archivo in sorted(carpeta.glob("*.json")):
-            negocio = _desde_json(json.loads(archivo.read_text(encoding="utf-8")))
-            negocios[negocio.slug] = negocio
-    return negocios
+            datos = json.loads(archivo.read_text(encoding="utf-8"))
+            desde_json(datos)  # falla aquí, y no al atender un cliente, si el JSON está mal
+            datos_por_slug[datos["slug"]] = datos
+    return datos_por_slug
+
+
+def cargar_negocios(carpetas: list[Path] | None = None) -> dict[str, Negocio]:
+    return {slug: desde_json(d) for slug, d in leer_jsons(carpetas).items()}
 
 
 @dataclass
@@ -85,8 +93,18 @@ class Cita:
     motivo: str
 
 
+class AgendaPuerto(Protocol):
+    """Lo que el agente necesita de una agenda; la cumplen `Agenda` y `AgendaDB`."""
+
+    def horas_libres(self, dia: date, negocio: Negocio) -> list[str]: ...
+
+    def agendar(self, cita: Cita) -> bool: ...
+
+
 @dataclass
 class Agenda:
+    """Agenda en memoria, para pruebas."""
+
     citas: list[Cita] = field(default_factory=list)
 
     def horas_libres(self, dia: date, negocio: Negocio) -> list[str]:
