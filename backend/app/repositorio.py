@@ -36,6 +36,7 @@ def _a_fila(orden: int, turno: dict[str, Any]) -> dict[str, Any]:
         "llamadas": [vars(c) for c in turno["llamadas"]] if turno.get("llamadas") else None,
         "resultados": [vars(r) for r in turno["resultados"]] if turno.get("resultados") else None,
         "crudo": crudo_a_json(turno.get("crudo")),
+        "autor_id": turno.get("autor_id"),
     }
 
 
@@ -49,6 +50,8 @@ def _a_turno(fila: MensajeDB) -> dict[str, Any]:
             "llamadas": [Llamada(**c) for c in fila.llamadas or []],
             "crudo": crudo_desde_json(fila.crudo),
         }
+    if fila.rol == "persona":
+        return {"rol": "persona", "texto": fila.texto, "autor_id": fila.autor_id}
     return {"rol": "herramienta", "resultados": [Resultado(**r) for r in fila.resultados or []]}
 
 
@@ -233,6 +236,8 @@ class Repositorio:
                 conv.estado = "derivada"
                 conv.derivada_en = func.now()
                 conv.motivo_derivacion = derivar_motivo[:300]
+                conv.resuelta_en = None
+                conv.resuelta_por_id = None
             try:
                 sesion.commit()
             except IntegrityError as error:

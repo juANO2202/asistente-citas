@@ -18,7 +18,14 @@ export type Negocio = {
   sugerencias: string[];
 };
 
+// `respuesta` llega vacía cuando una persona del negocio ya está atendiendo y no hace falta avisar nada.
 type RespuestaChat = { respuesta: string; sesion_id: string; derivada: boolean };
+
+export type NovedadesChat = {
+  mensajes: { orden: number; texto: string; creado_en: string }[];
+  estado: "ia" | "derivada" | "resuelta";
+  hasta: number;
+};
 
 async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${ruta}`, { cache: "no-store", ...init });
@@ -38,6 +45,12 @@ export const enviarMensaje = (slug: string, mensaje: string, sesionId: string | 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mensaje, sesion_id: sesionId }),
   });
+
+/** Respuestas que el personal escribió en esta conversación (el cliente las pide cada pocos segundos). */
+export const obtenerNovedades = (slug: string, sesionId: string, desde: number) =>
+  pedir<NovedadesChat>(
+    `/negocios/${encodeURIComponent(slug)}/chat/${encodeURIComponent(sesionId)}/novedades?desde=${desde}`,
+  );
 
 // ---- Panel del negocio (requiere sesión: la cookie la pone el servidor, el JS nunca la ve) ----
 
@@ -95,3 +108,48 @@ export const citasDelPanel = (incluirCanceladas: boolean) =>
 
 export const cambiarEstadoCita = (id: number, estado: EstadoCitaPanel) =>
   pedirConSesion<CitaPanel>(`/panel/citas/${id}/estado`, { method: "POST", body: JSON.stringify({ estado }) });
+
+// ---- Bandeja de conversaciones derivadas ----
+
+export type ConversacionResumen = {
+  id: string;
+  estado: "derivada" | "resuelta";
+  motivo: string | null;
+  derivada_en: string | null;
+  resuelta_en: string | null;
+  actualizada_en: string;
+  vista_previa: string;
+  mensajes: number;
+};
+
+export type MensajeConversacion = {
+  orden: number;
+  rol: "usuario" | "asistente" | "persona";
+  texto: string;
+  creado_en: string;
+  autor: string | null;
+};
+
+export type ConversacionDetalle = {
+  id: string;
+  estado: "ia" | "derivada" | "resuelta";
+  motivo: string | null;
+  derivada_en: string | null;
+  resuelta_en: string | null;
+  mensajes: MensajeConversacion[];
+};
+
+export const conversacionesDelPanel = (estado: "derivada" | "resuelta") =>
+  pedirConSesion<ConversacionResumen[]>(`/panel/conversaciones?estado=${estado}`);
+
+export const verConversacion = (id: string) =>
+  pedirConSesion<ConversacionDetalle>(`/panel/conversaciones/${encodeURIComponent(id)}`);
+
+export const responderConversacion = (id: string, texto: string) =>
+  pedirConSesion<{ orden: number }>(`/panel/conversaciones/${encodeURIComponent(id)}/mensajes`, {
+    method: "POST",
+    body: JSON.stringify({ texto }),
+  });
+
+export const resolverConversacion = (id: string) =>
+  pedirConSesion<void>(`/panel/conversaciones/${encodeURIComponent(id)}/resolver`, { method: "POST" });

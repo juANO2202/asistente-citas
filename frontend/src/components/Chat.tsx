@@ -2,12 +2,15 @@
 
 import { ArrowUp, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { enviarMensaje } from "@/lib/api";
+import { enviarMensaje, obtenerNovedades } from "@/lib/api";
 
-type Mensaje = { id: number; rol: "usuario" | "asistente"; texto: string; error?: boolean };
+type Mensaje = { id: number; rol: "usuario" | "asistente" | "persona"; texto: string; error?: boolean };
+
+// Cada cuánto se pregunta si el personal respondió, mientras la conversación está con una persona.
+const CADA_MS = 4000;
 
 /** Convierte **negrita** del modelo en <strong>, sin HTML arbitrario. */
-function Texto({ texto }: { texto: string }) {
+export function Texto({ texto }: { texto: string }) {
   const partes = texto.split(/(\*\*[^*]+\*\*)/g);
   return (
     <>
@@ -38,7 +41,10 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
   const [cargando, setCargando] = useState(false);
   const [sesionId, setSesionId] = useState<string | null>(null);
   const [derivada, setDerivada] = useState(false);
+  const [atendida, setAtendida] = useState(false);
   const siguienteId = useRef(1);
+  // Último mensaje del personal que ya se mostró: el servidor solo manda lo posterior.
+  const vistoHasta = useRef(-1);
   const listaRef = useRef<HTMLDivElement>(null);
   const campoRef = useRef<HTMLTextAreaElement>(null);
 
@@ -52,6 +58,46 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
     setMensajes((m) => [...m, { id: siguienteId.current++, rol, texto, error }]);
   }
 
+  // Con la conversación en manos de una persona, se consulta si ya respondió.
+  useEffect(() => {
+    if (!derivada || !sesionId) return;
+    let activo = true;
+    const consultar = () => {
+      if (document.hidden) return;
+      obtenerNovedades(slug, sesionId, vistoHasta.current).then(
+        (n) => {
+          if (!activo) return;
+          vistoHasta.current = n.hasta;
+          if (n.mensajes.length > 0) {
+            setAtendida(true);
+            setMensajes((m) => [
+              ...m,
+              ...n.mensajes.map((x) => ({ id: siguienteId.current++, rol: "persona" as const, texto: x.texto })),
+            ]);
+          }
+          if (n.estado === "resuelta") {
+            setDerivada(false);
+            setAtendida(false);
+            setMensajes((m) => [
+              ...m,
+              {
+                id: siguienteId.current++,
+                rol: "asistente",
+                texto: "El personal dio por resuelta tu consulta. Si necesitas algo más, escríbeme.",
+              },
+            ]);
+          }
+        },
+        () => {}, // un fallo de red puntual no debe molestar: se vuelve a intentar en el siguiente turno
+      );
+    };
+    const intervalo = setInterval(consultar, CADA_MS);
+    return () => {
+      activo = false;
+      clearInterval(intervalo);
+    };
+  }, [derivada, sesionId, slug]);
+
   async function enviar(texto: string) {
     const limpio = texto.trim();
     if (!limpio || cargando) return;
@@ -62,7 +108,7 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
       const r = await enviarMensaje(slug, limpio, sesionId);
       setSesionId(r.sesion_id);
       setDerivada(r.derivada);
-      agregar("asistente", r.respuesta);
+      if (r.respuesta) agregar("asistente", r.respuesta);
       onRespuesta?.();
     } catch {
       agregar(
@@ -101,17 +147,27 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
       >
         {mensajes.map((m) => (
           <div key={m.id} className={`msg-in flex ${m.rol === "usuario" ? "justify-end" : "justify-start"}`}>
-            <p
-              className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${
-                m.rol === "usuario"
-                  ? "rounded-br-md bg-ink text-white"
-                  : m.error
-                    ? "rounded-bl-md border border-danger/20 bg-danger/5 text-danger"
-                    : "rounded-bl-md border border-line bg-surface text-ink"
-              }`}
-            >
-              <Texto texto={m.texto} />
-            </p>
+            <div className="max-w-[85%]">
+              {m.rol === "persona" && (
+                <p className="mb-1 ml-1 flex items-center gap-1 text-[11px] font-medium text-accent">
+                  <UserRound className="size-3" aria-hidden />
+                  Personal del negocio
+                </p>
+              )}
+              <p
+                className={`whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[15px] leading-relaxed ${
+                  m.rol === "usuario"
+                    ? "rounded-br-md bg-ink text-white"
+                    : m.rol === "persona"
+                      ? "rounded-bl-md border border-accent/25 bg-accent-soft text-ink"
+                      : m.error
+                        ? "rounded-bl-md border border-danger/20 bg-danger/5 text-danger"
+                        : "rounded-bl-md border border-line bg-surface text-ink"
+                }`}
+              >
+                <Texto texto={m.texto} />
+              </p>
+            </div>
           </div>
         ))}
 
@@ -133,7 +189,9 @@ export function Chat({ slug, saludo, sugerencias, onRespuesta }: ChatProps) {
             className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink-2"
           >
             <UserRound className="size-4 shrink-0 text-accent" aria-hidden />
-            Tu conversación está con el personal del negocio. El asistente ya no responderá.
+            {atendida
+              ? "Estás hablando con el personal del negocio."
+              : "Tu conversación está con el personal del negocio. Te responderán aquí mismo."}
           </p>
         )}
         {soloSaludo && (

@@ -7,6 +7,7 @@ import {
   cambiarEstadoCita,
   cerrarSesion,
   citasDelPanel,
+  conversacionesDelPanel,
   iniciarSesion,
   obtenerNegocio,
   quienSoy,
@@ -15,6 +16,7 @@ import {
   type Usuario,
 } from "@/lib/api";
 import { formatearFecha } from "./Agenda";
+import { Bandeja } from "./Bandeja";
 
 const ETIQUETAS: Record<EstadoCitaPanel, { texto: string; clases: string }> = {
   por_confirmar: { texto: "Por confirmar", clases: "border border-line bg-surface text-ink-2" },
@@ -54,7 +56,7 @@ function Acceso({ alEntrar }: { alEntrar: (u: Usuario) => void }) {
       <form onSubmit={enviar} className="w-full max-w-sm space-y-4 rounded-3xl border border-line bg-white p-7">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Panel del negocio</h1>
-          <p className="mt-1 text-sm text-ink-2">Inicia sesión para ver y confirmar las citas.</p>
+          <p className="mt-1 text-sm text-ink-2">Inicia sesión para ver las citas y atender las conversaciones.</p>
         </div>
         <div className="space-y-1.5">
           <label htmlFor="email" className="text-sm font-medium">
@@ -101,10 +103,9 @@ function Acceso({ alEntrar }: { alEntrar: (u: Usuario) => void }) {
   );
 }
 
-function Agenda({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void }) {
+function Citas({ alSalir }: { alSalir: () => void }) {
   const [citas, setCitas] = useState<CitaPanel[] | null>(null);
   const [verCanceladas, setVerCanceladas] = useState(false);
-  const [negocio, setNegocio] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
   // Cada cambio de `version` vuelve a pedir la lista (tras confirmar, cancelar o reactivar).
@@ -127,10 +128,6 @@ function Agenda({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void })
     };
   }, [verCanceladas, version, alSalir]);
 
-  useEffect(() => {
-    if (usuario.negocio_slug) obtenerNegocio(usuario.negocio_slug).then((n) => setNegocio(n.nombre), () => {});
-  }, [usuario.negocio_slug]);
-
   async function cambiar(id: number, estado: EstadoCitaPanel) {
     setAviso(null);
     try {
@@ -142,33 +139,11 @@ function Agenda({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void })
     setVersion((v) => v + 1);
   }
 
-  async function salir() {
-    await cerrarSesion().catch(() => {});
-    alSalir();
-  }
-
   const pendientes = citas?.filter((c) => c.estado === "por_confirmar").length ?? 0;
 
   return (
     <>
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
-          <p className="truncate text-sm font-semibold tracking-tight">{negocio ?? "Panel del negocio"}</p>
-          <div className="flex shrink-0 items-center gap-3 text-sm text-ink-2">
-            <span className="hidden sm:inline">{usuario.nombre}</span>
-            <button
-              type="button"
-              onClick={() => void salir()}
-              className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 hover:border-ink-3 hover:text-ink"
-            >
-              <LogOut className="size-4" aria-hidden />
-              Salir
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
+      <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold tracking-tight">Agenda</h1>
@@ -263,6 +238,86 @@ function Agenda({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void })
   );
 }
 
+type Vista = "citas" | "conversaciones";
+
+function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void }) {
+  const [vista, setVista] = useState<Vista>("citas");
+  const [negocio, setNegocio] = useState<string | null>(null);
+  const [esperando, setEsperando] = useState(0);
+
+  useEffect(() => {
+    if (usuario.negocio_slug) obtenerNegocio(usuario.negocio_slug).then((n) => setNegocio(n.nombre), () => {});
+  }, [usuario.negocio_slug]);
+
+  // El aviso de conversaciones en espera se ve desde cualquier pestaña.
+  useEffect(() => {
+    let activo = true;
+    const contar = () =>
+      conversacionesDelPanel("derivada").then(
+        (l) => {
+          if (activo) setEsperando(l.length);
+        },
+        () => {},
+      );
+    void contar();
+    const intervalo = setInterval(contar, 15_000);
+    return () => {
+      activo = false;
+      clearInterval(intervalo);
+    };
+  }, []);
+
+  async function salir() {
+    await cerrarSesion().catch(() => {});
+    alSalir();
+  }
+
+  const pestana = (v: Vista, texto: string, aviso = 0) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={vista === v}
+      onClick={() => setVista(v)}
+      className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-1 py-3 text-sm transition-colors duration-200 ${
+        vista === v ? "border-accent font-medium text-ink" : "border-transparent text-ink-2 hover:text-ink"
+      }`}
+    >
+      {texto}
+      {aviso > 0 && (
+        <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-medium text-white">
+          {aviso}
+        </span>
+      )}
+    </button>
+  );
+
+  return (
+    <>
+      <header className="border-b border-line bg-white">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
+          <p className="truncate text-sm font-semibold tracking-tight">{negocio ?? "Panel del negocio"}</p>
+          <div className="flex shrink-0 items-center gap-3 text-sm text-ink-2">
+            <span className="hidden sm:inline">{usuario.nombre}</span>
+            <button
+              type="button"
+              onClick={() => void salir()}
+              className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 hover:border-ink-3 hover:text-ink"
+            >
+              <LogOut className="size-4" aria-hidden />
+              Salir
+            </button>
+          </div>
+        </div>
+        <div role="tablist" aria-label="Secciones" className="mx-auto flex max-w-5xl gap-6 px-5 sm:px-8">
+          {pestana("citas", "Citas")}
+          {pestana("conversaciones", "Conversaciones", esperando)}
+        </div>
+      </header>
+      {vista === "citas" ? <Citas alSalir={alSalir} /> : <Bandeja alSalir={alSalir} />}
+    </>
+  );
+}
+
 /** Pantalla del panel: pide sesión y, con ella, muestra la agenda del negocio de la cuenta. */
 export function Panel() {
   // undefined = comprobando si ya hay sesión; null = sin sesión.
@@ -276,5 +331,5 @@ export function Panel() {
 
   if (usuario === undefined) return <p className="grid min-h-screen place-items-center text-sm text-ink-2">Cargando…</p>;
   if (usuario === null) return <Acceso alEntrar={setUsuario} />;
-  return <Agenda usuario={usuario} alSalir={salir} />;
+  return <Interior usuario={usuario} alSalir={salir} />;
 }

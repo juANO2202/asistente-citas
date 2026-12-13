@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.bandeja import Bandeja
 from app.db import SessionLocal
 from app.repositorio import Repositorio
 
@@ -13,3 +14,10 @@ def obtener_repositorio() -> Repositorio:
 
 
 RepoDep = Annotated[Repositorio, Depends(obtener_repositorio)]
+
+
+def obtener_bandeja() -> Bandeja:
+    return Bandeja(SessionLocal)
+
+
+BandejaDep = Annotated[Bandeja, Depends(obtener_bandeja)]

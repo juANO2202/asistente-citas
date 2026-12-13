@@ -23,6 +23,7 @@ from app.db import Base
 # JSONB en PostgreSQL; JSON genérico en otros motores (las pruebas usan SQLite).
 ESTADOS_CITA = ("por_confirmar", "confirmada", "cancelada")
 ROLES = ("personal", "admin", "superadmin")
+ESTADOS_CONVERSACION = ("ia", "derivada", "resuelta")
 
 # none_as_null: un valor None se guarda como NULL de SQL y no como el JSON `null`.
 JSON_FLEXIBLE = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
@@ -86,7 +87,7 @@ class ConversacionDB(Base):
     # Para la bandeja del negocio: sus conversaciones, las más recientes primero.
     __table_args__ = (
         Index("ix_conversaciones_negocio_actividad", "negocio_slug", "actualizada_en"),
-        CheckConstraint("estado in ('ia', 'derivada')", name="ck_conversacion_estado"),
+        CheckConstraint("estado in ('ia', 'derivada', 'resuelta')", name="ck_conversacion_estado"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # es el sesion_id del chat
@@ -94,9 +95,14 @@ class ConversacionDB(Base):
         String(64), ForeignKey("negocios.slug", ondelete="CASCADE")
     )
     # "ia": la atiende el asistente. "derivada": espera a una persona y el asistente calla.
+    # "resuelta": una persona la cerró y el asistente vuelve a atender si el cliente escribe.
     estado: Mapped[str] = mapped_column(String(12), default="ia", server_default="ia")
     derivada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     motivo_derivacion: Mapped[str | None] = mapped_column(String(300), default=None)
+    resuelta_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    resuelta_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"), default=None
+    )
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     actualizada_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -114,12 +120,16 @@ class MensajeDB(Base):
         String(64), ForeignKey("conversaciones.id", ondelete="CASCADE")
     )
     orden: Mapped[int]
-    rol: Mapped[str] = mapped_column(String(12))  # usuario | asistente | herramienta
+    rol: Mapped[str] = mapped_column(String(12))  # usuario | asistente | herramienta | persona
     texto: Mapped[str] = mapped_column(Text, default="")
     llamadas: Mapped[list | None] = mapped_column(JSON_FLEXIBLE, default=None)  # del asistente
     resultados: Mapped[list | None] = mapped_column(JSON_FLEXIBLE, default=None)  # de herramienta
     # Turno original del proveedor, solo si hace falta reenviarlo tal cual (firmas de Gemini).
     crudo: Mapped[dict | None] = mapped_column(JSON_FLEXIBLE, default=None)
+    # Quién escribió, cuando el rol es "persona" (alguien del personal del negocio).
+    autor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"), default=None
+    )
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -171,6 +181,6 @@ class AuditoriaDB(Base):
     negocio_slug: Mapped[str | None] = mapped_column(String(64))
     usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"))
     accion: Mapped[str] = mapped_column(String(40))  # p. ej. "cita.cancelar"
-    objeto: Mapped[str] = mapped_column(String(40))  # p. ej. "cita:25"
+    objeto: Mapped[str] = mapped_column(String(60))  # p. ej. "cita:25"
     detalle: Mapped[dict | None] = mapped_column(JSON_FLEXIBLE, default=None)
     creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

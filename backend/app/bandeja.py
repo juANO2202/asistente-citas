@@ -1,0 +1,215 @@
+"""Bandeja de conversaciones del negocio: lo que el personal lee, responde y resuelve.
+
+Solo hay una persona atendiendo cuando la conversación está "derivada". El asistente calla
+mientras tanto; al resolverla, vuelve a atender si el cliente escribe.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.modelos import ConversacionDB, MensajeDB, UsuarioDB
+from app.repositorio import ConflictoConversacion, Repositorio
+
+# Lo que se muestra de una conversación: los turnos con texto. Las llamadas a herramientas
+# y sus resultados son internos del asistente.
+VISIBLES = ("usuario", "asistente", "persona")
+TEXTO_MAX = 1000
+
+
+class NoEncontrada(Exception):
+    """La conversación no existe en ese negocio."""
+
+
+class EstadoIncorrecto(Exception):
+    """La conversación no está derivada, así que no admite esa acción."""
+
+
+@dataclass
+class MensajeVisible:
+    orden: int
+    rol: str
+    texto: str
+    creado_en: datetime
+    autor: str | None = None
+
+
+@dataclass
+class Resumen:
+    id: str
+    estado: str
+    motivo: str | None
+    derivada_en: datetime | None
+    resuelta_en: datetime | None
+    actualizada_en: datetime
+    vista_previa: str
+    mensajes: int
+
+
+@dataclass
+class Detalle:
+    id: str
+    estado: str
+    motivo: str | None
+    derivada_en: datetime | None
+    resuelta_en: datetime | None
+    mensajes: list[MensajeVisible]
+
+
+def _visibles():
+    return (MensajeDB.rol.in_(VISIBLES), MensajeDB.texto != "")
+
+
+class Bandeja:
+    def __init__(self, fabrica: sessionmaker[Session]):
+        self._fabrica = fabrica
+        self._repo = Repositorio(fabrica)
+
+    def listar(
+        self,
+        slug: str,
+        estado: Literal["derivada", "resuelta", "todas"] = "derivada",
+        limite: int = 50,
+    ) -> list[Resumen]:
+        """Las que esperan a una persona primero (la más antigua arriba); luego las resueltas."""
+        consulta = select(ConversacionDB).where(ConversacionDB.negocio_slug == slug)
+        consulta = consulta.where(
+            ConversacionDB.estado.in_(("derivada", "resuelta") if estado == "todas" else (estado,))
+        )
+        with self._fabrica() as sesion:
+            filas = sesion.scalars(consulta).all()
+            en_espera = sorted((f for f in filas if f.estado == "derivada"), key=_clave_espera)
+            cerradas = sorted(
+                (f for f in filas if f.estado != "derivada"),
+                key=lambda f: _con_zona(f.resuelta_en or f.actualizada_en),
+                reverse=True,
+            )
+            return [self._resumen(sesion, f) for f in (en_espera + cerradas)[:limite]]
+
+    def _resumen(self, sesion: Session, conv: ConversacionDB) -> Resumen:
+        ultimo = sesion.scalar(
+            select(MensajeDB.texto)
+            .where(MensajeDB.conversacion_id == conv.id, *_visibles())
+            .order_by(MensajeDB.orden.desc())
+            .limit(1)
+        )
+        total = sesion.scalar(
+            select(func.count()).where(MensajeDB.conversacion_id == conv.id, *_visibles())
+        )
+        return Resumen(
+            conv.id,
+            conv.estado,
+            conv.motivo_derivacion,
+            conv.derivada_en,
+            conv.resuelta_en,
+            conv.actualizada_en,
+            (ultimo or "")[:140],
+            total or 0,
+        )
+
+    def detalle(self, slug: str, conversacion_id: str) -> Detalle | None:
+        with self._fabrica() as sesion:
+            conv = self._de_este_negocio(sesion, slug, conversacion_id)
+            if conv is None:
+                return None
+            filas = sesion.execute(
+                select(MensajeDB, UsuarioDB.nombre)
+                .outerjoin(UsuarioDB, UsuarioDB.id == MensajeDB.autor_id)
+                .where(MensajeDB.conversacion_id == conv.id, *_visibles())
+                .order_by(MensajeDB.orden)
+            ).all()
+            mensajes = [
+                MensajeVisible(m.orden, m.rol, m.texto, m.creado_en, autor) for m, autor in filas
+            ]
+            return Detalle(
+                conv.id,
+                conv.estado,
+                conv.motivo_derivacion,
+                conv.derivada_en,
+                conv.resuelta_en,
+                mensajes,
+            )
+
+    def responder(self, slug: str, conversacion_id: str, usuario_id: int, texto: str) -> int:
+        """Agrega un mensaje de una persona del negocio. Devuelve su número de orden."""
+        texto = texto.strip()
+        if not texto or len(texto) > TEXTO_MAX:
+            raise ValueError(f"El mensaje debe tener entre 1 y {TEXTO_MAX} caracteres")
+        cargada = self._repo.cargar_conversacion(slug, conversacion_id)
+        if cargada is None:
+            raise NoEncontrada
+        turno = {"rol": "persona", "texto": texto, "autor_id": usuario_id}
+        for intento in range(3):
+            historial, derivada = cargada
+            if not derivada:
+                raise EstadoIncorrecto
+            try:
+                self._repo.guardar_turnos(slug, conversacion_id, [turno], len(historial))
+                return len(historial)
+            except ConflictoConversacion:
+                # El cliente escribió mientras tanto: se vuelve a leer y se reintenta.
+                if intento == 2:
+                    raise
+                cargada = self._repo.cargar_conversacion(slug, conversacion_id)
+                if cargada is None:
+                    raise NoEncontrada from None
+        raise AssertionError("inalcanzable")
+
+    def resolver(self, slug: str, conversacion_id: str, usuario_id: int) -> None:
+        with self._fabrica() as sesion:
+            conv = self._de_este_negocio(sesion, slug, conversacion_id, bloquear=True)
+            if conv is None:
+                raise NoEncontrada
+            if conv.estado != "derivada":
+                raise EstadoIncorrecto
+            conv.estado = "resuelta"
+            conv.resuelta_en = func.now()
+            conv.resuelta_por_id = usuario_id
+            sesion.commit()
+
+    def novedades_para_el_cliente(
+        self, slug: str, conversacion_id: str, desde: int
+    ) -> tuple[list[MensajeVisible], str, int] | None:
+        """Respuestas del personal posteriores al turno `desde`, el estado y el último turno visto.
+
+        El cliente guarda el último turno que recibió y lo manda de vuelta: así cada respuesta
+        le llega una sola vez aunque consulte seguido.
+        """
+        with self._fabrica() as sesion:
+            conv = self._de_este_negocio(sesion, slug, conversacion_id)
+            if conv is None:
+                return None
+            filas = sesion.scalars(
+                select(MensajeDB)
+                .where(
+                    MensajeDB.conversacion_id == conv.id,
+                    MensajeDB.rol == "persona",
+                    MensajeDB.orden > desde,
+                )
+                .order_by(MensajeDB.orden)
+            ).all()
+            nuevos = [MensajeVisible(m.orden, m.rol, m.texto, m.creado_en) for m in filas]
+            return nuevos, conv.estado, nuevos[-1].orden if nuevos else desde
+
+    @staticmethod
+    def _de_este_negocio(
+        sesion: Session, slug: str, conversacion_id: str, bloquear: bool = False
+    ) -> ConversacionDB | None:
+        consulta = select(ConversacionDB).where(
+            ConversacionDB.id == conversacion_id, ConversacionDB.negocio_slug == slug
+        )
+        return sesion.scalar(consulta.with_for_update() if bloquear else consulta)
+
+
+def _con_zona(momento: datetime) -> datetime:
+    return momento if momento.tzinfo else momento.replace(tzinfo=UTC)
+
+
+def _clave_espera(conv: ConversacionDB) -> datetime:
+    return _con_zona(conv.derivada_en or conv.actualizada_en)
+
+
+__all__ = ["Bandeja", "ConflictoConversacion", "EstadoIncorrecto", "NoEncontrada"]

@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
@@ -11,7 +13,7 @@ from app.agente import responder
 from app.config import settings
 from app.cuentas import Cuentas
 from app.db import SessionLocal
-from app.main_deps import RepoDep, obtener_repositorio  # noqa: F401
+from app.main_deps import BandejaDep, RepoDep, obtener_bandeja, obtener_repositorio  # noqa: F401
 from app.negocio import Negocio, leer_jsons
 from app.repositorio import ConflictoConversacion, Repositorio
 
@@ -45,9 +47,21 @@ class ChatIn(BaseModel):
 
 
 class ChatOut(BaseModel):
-    respuesta: str
+    respuesta: str  # vacía cuando una persona ya está atendiendo y no hace falta avisar nada
     sesion_id: str
     derivada: bool = False  # true: la conversación espera a una persona del negocio
+
+
+class MensajePersonal(BaseModel):
+    orden: int
+    texto: str
+    creado_en: datetime
+
+
+class NovedadesOut(BaseModel):
+    mensajes: list[MensajePersonal]
+    estado: Literal["ia", "derivada", "resuelta"]
+    hasta: int  # el cliente lo manda de vuelta como `desde` en la siguiente consulta
 
 
 AVISO_DERIVADA = (
@@ -90,9 +104,12 @@ def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
 
     motivos: list[str] = []
     if ya_derivada:
-        # Con una persona a cargo el asistente calla: se guarda el mensaje y se avisa.
-        texto = AVISO_DERIVADA
-        historial.append({"rol": "asistente", "texto": texto, "llamadas": [], "crudo": None})
+        # Con una persona a cargo el asistente calla: se guarda el mensaje. Solo se avisa si
+        # nadie del personal ha escrito aún; si ya hay una persona conversando, no hace falta.
+        atendida = any(t["rol"] == "persona" for t in historial)
+        texto = "" if atendida else AVISO_DERIVADA
+        if texto:
+            historial.append({"rol": "asistente", "texto": texto, "llamadas": [], "crudo": None})
     else:
         texto = responder(historial, repo.agenda(slug), negocio, derivar=motivos.append)
 
@@ -105,6 +122,25 @@ def chat(slug: str, datos: ChatIn, repo: RepoDep) -> ChatOut:
             status_code=409, detail="Otra respuesta de esta conversación está en curso."
         ) from None
     return ChatOut(respuesta=texto, sesion_id=sesion_id, derivada=ya_derivada or bool(motivos))
+
+
+@app.get("/negocios/{slug}/chat/{sesion_id}/novedades", response_model=NovedadesOut)
+def novedades(
+    slug: str, sesion_id: str, bandeja: BandejaDep, repo: RepoDep, desde: int = -1
+) -> NovedadesOut:
+    """Respuestas del personal para el cliente. El `sesion_id` (aleatorio) hace de llave."""
+    _negocio(repo, slug)
+    encontrado = bandeja.novedades_para_el_cliente(slug, sesion_id, desde)
+    if encontrado is None:
+        raise HTTPException(status_code=404, detail="Conversación no encontrada")
+    nuevos, estado, hasta = encontrado
+    return NovedadesOut(
+        mensajes=[
+            MensajePersonal(orden=m.orden, texto=m.texto, creado_en=m.creado_en) for m in nuevos
+        ],
+        estado=estado,
+        hasta=hasta,
+    )
 
 
 @app.get("/negocios/{slug}/citas")

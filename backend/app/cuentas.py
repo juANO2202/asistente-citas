@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -150,8 +150,21 @@ class Cuentas:
         accion: str,
         objeto: str,
         detalle: dict | None = None,
+        una_vez_en: timedelta | None = None,
     ) -> None:
+        """Anota una acción. Con `una_vez_en`, no repite la misma acción de la misma persona
+        sobre el mismo objeto dentro de esa ventana (p. ej. una pantalla que se refresca sola)."""
         with self._fabrica() as sesion:
+            if una_vez_en is not None:
+                ultima = sesion.scalar(
+                    select(func.max(AuditoriaDB.creada_en)).where(
+                        AuditoriaDB.usuario_id == usuario.id,
+                        AuditoriaDB.accion == accion,
+                        AuditoriaDB.objeto == objeto,
+                    )
+                )
+                if ultima is not None and datetime.now(UTC) - _con_zona(ultima) < una_vez_en:
+                    return
             sesion.add(
                 AuditoriaDB(
                     negocio_slug=usuario.negocio_slug,
