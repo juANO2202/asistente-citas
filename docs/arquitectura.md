@@ -60,6 +60,16 @@ Panel del negocio (Next.js) ──► FastAPI
   qué negocio. Los mensajes del mismo contacto se atienden de uno en uno (un candado por contacto): si no, dos
   mensajes seguidos leerían el mismo historial. Si aun así hay un conflicto de escritura no se reintenta: la IA
   ya pudo agendar algo y repetirla duplicaría la cita.
+- **Reabrir con plantilla:** WhatsApp solo deja mensajes libres hasta 24 h después del último del cliente. Pasado
+  ese plazo la bandeja no ofrece la caja de texto sino un botón que manda la plantilla aprobada, una sola vez por
+  ventana. El envío ocurre antes de dejar constancia en la conversación, igual que las respuestas: si Meta la
+  rechaza no queda anotado algo que el cliente nunca recibió. El texto de la plantilla vive en Meta; aquí solo se
+  guarda su nombre y las dos variables (cliente y negocio), limpiadas porque Meta rechaza saltos de línea.
+- **Equipo:** el administrador gestiona al personal de su negocio con operaciones que nunca alcanzan a
+  administradores, a otros negocios ni a sí mismo (se filtra por rol y negocio dentro de `Cuentas`, no solo en la
+  ruta). Dar de baja o cambiar una clave borra las sesiones de esa persona en el mismo instante.
+- **Red local en desarrollo:** `origen_permitido()` acepta, solo con `ENTORNO=desarrollo`, páginas abiertas por una
+  IP privada con el puerto del frontend; sirve para probar desde el celular y no existe en producción.
 - **Privacidad:** se guarda lo mínimo (nombre, teléfono, motivo). Sin datos clínicos. En WhatsApp además se guarda
   el número del cliente y el nombre de su perfil; los mensajes pasan por el proveedor de IA, así que en
   producción hace falta un plan de pago (ver arriba).

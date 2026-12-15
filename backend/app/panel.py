@@ -7,7 +7,16 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.auth import AdminDep, CuentasDep, UsuarioNegocioDep, verificar_origen
-from app.bandeja import TEXTO_MAX, EnvioFallido, EstadoIncorrecto, NoEncontrada, VentanaCerrada
+from app.bandeja import (
+    TEXTO_MAX,
+    EnvioFallido,
+    EstadoIncorrecto,
+    NoEncontrada,
+    PlantillaYaEnviada,
+    VentanaAbierta,
+    VentanaCerrada,
+)
+from app.cuentas import CLAVE_MAX, CLAVE_MIN, Miembro
 from app.edicion import NegocioEdicion, diferencias, vista
 from app.main_deps import BandejaDep, RepoDep
 from app.repositorio import ConflictoConversacion
@@ -97,6 +106,8 @@ class ConversacionDetalle(BaseModel):
     canal: Literal["web", "whatsapp"] = "web"
     contacto: str | None = None
     contacto_nombre: str | None = None
+    ventana_abierta: bool | None = None
+    plantilla_disponible: bool = False
 
 
 class MensajeIn(BaseModel):
@@ -136,6 +147,8 @@ def ver_conversacion(
         canal=detalle.canal,
         contacto=detalle.contacto,
         contacto_nombre=detalle.contacto_nombre,
+        ventana_abierta=detalle.ventana_abierta,
+        plantilla_disponible=detalle.plantilla_disponible,
     )
 
 
@@ -173,6 +186,36 @@ def responder_conversacion(
         ) from None
     cuentas.registrar(usuario, "conversacion.responder", f"conversacion:{conversacion_id}", None)
     return {"orden": orden}
+
+
+@router.post("/conversaciones/{conversacion_id}/plantilla", status_code=201)
+def reabrir_con_plantilla(
+    conversacion_id: str, usuario: UsuarioNegocioDep, bandeja: BandejaDep, cuentas: CuentasDep
+) -> dict[str, str]:
+    """Escribe al cliente de WhatsApp con la plantilla aprobada, pasadas las 24 h de su último mensaje."""
+    try:
+        bandeja.reabrir_con_plantilla(usuario.negocio_slug, conversacion_id, usuario.id)
+    except NoEncontrada:
+        raise HTTPException(status_code=404, detail="Conversación no encontrada") from None
+    except EstadoIncorrecto:
+        raise HTTPException(
+            status_code=409,
+            detail="Solo se reabre una conversación de WhatsApp que espera a una persona.",
+        ) from None
+    except VentanaAbierta:
+        raise HTTPException(
+            status_code=409,
+            detail="El cliente escribió hace menos de 24 horas: respóndele directamente.",
+        ) from None
+    except PlantillaYaEnviada:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya le escribiste con la plantilla. Espera a que el cliente responda.",
+        ) from None
+    except EnvioFallido as error:
+        raise HTTPException(status_code=502, detail=str(error)) from None
+    cuentas.registrar(usuario, "conversacion.reabrir", f"conversacion:{conversacion_id}")
+    return {"estado": "enviada"}
 
 
 @router.post("/conversaciones/{conversacion_id}/resolver", status_code=204)
@@ -290,3 +333,79 @@ class ResumenOut(BaseModel):
 @router.get("/resumen", response_model=ResumenOut)
 def ver_resumen(usuario: AdminDep, repo: RepoDep) -> ResumenOut:
     return ResumenOut(**repo.resumen(usuario.negocio_slug, date.today()))
+
+
+# ---------- equipo (solo el administrador) ----------
+
+
+class MiembroOut(BaseModel):
+    id: int
+    email: str
+    nombre: str
+    rol: Literal["personal", "admin"]
+    activo: bool
+    ultimo_acceso: datetime | None
+    bloqueado: bool
+
+
+class NuevoMiembro(BaseModel):
+    email: str = Field(max_length=254)
+    nombre: str = Field(min_length=1, max_length=120)
+    clave: str = Field(min_length=CLAVE_MIN, max_length=CLAVE_MAX)
+
+
+class EstadoMiembro(BaseModel):
+    activo: bool
+
+
+class ClaveNueva(BaseModel):
+    clave: str = Field(min_length=CLAVE_MIN, max_length=CLAVE_MAX)
+
+
+def _miembro_out(m: Miembro) -> MiembroOut:
+    return MiembroOut(**vars(m))
+
+
+@router.get("/equipo", response_model=list[MiembroOut])
+def ver_equipo(usuario: AdminDep, cuentas: CuentasDep) -> list[MiembroOut]:
+    return [_miembro_out(m) for m in cuentas.listar_equipo(usuario.negocio_slug)]
+
+
+@router.post("/equipo", response_model=MiembroOut, status_code=201)
+def agregar_al_equipo(datos: NuevoMiembro, usuario: AdminDep, cuentas: CuentasDep) -> MiembroOut:
+    try:
+        miembro = cuentas.crear_personal(
+            usuario.negocio_slug, datos.email, datos.nombre, datos.clave
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    cuentas.registrar(usuario, "equipo.crear", f"usuario:{miembro.id}", {"email": miembro.email})
+    return _miembro_out(miembro)
+
+
+@router.patch("/equipo/{usuario_id}", response_model=MiembroOut)
+def activar_o_dar_de_baja(
+    usuario_id: int, datos: EstadoMiembro, usuario: AdminDep, cuentas: CuentasDep
+) -> MiembroOut:
+    miembro = cuentas.cambiar_activo(usuario.negocio_slug, usuario_id, datos.activo)
+    if miembro is None:
+        raise HTTPException(status_code=404, detail="Persona no encontrada")
+    cuentas.registrar(
+        usuario,
+        "equipo.reactivar" if datos.activo else "equipo.desactivar",
+        f"usuario:{usuario_id}",
+    )
+    return _miembro_out(miembro)
+
+
+@router.post("/equipo/{usuario_id}/clave", status_code=204)
+def restablecer_clave_del_personal(
+    usuario_id: int, datos: ClaveNueva, usuario: AdminDep, cuentas: CuentasDep
+) -> None:
+    try:
+        existe = cuentas.restablecer_clave(usuario.negocio_slug, usuario_id, datos.clave)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    if not existe:
+        raise HTTPException(status_code=404, detail="Persona no encontrada")
+    cuentas.registrar(usuario, "equipo.restablecer_clave", f"usuario:{usuario_id}")

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import auth, canal_whatsapp, panel
 from app.atencion import atender
-from app.config import settings
+from app.config import ORIGEN_RED_LOCAL, origenes_en_red_local, settings
 from app.cuentas import Cuentas
 from app.db import SessionLocal
 from app.main_deps import BandejaDep, RepoDep, obtener_bandeja, obtener_repositorio  # noqa: F401
@@ -33,6 +33,7 @@ app = FastAPI(title="Asistente de citas", version="0.3.0", lifespan=ciclo_de_vid
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.origenes_permitidos,
+    allow_origin_regex=ORIGEN_RED_LOCAL if origenes_en_red_local() else None,
     allow_credentials=True,  # el panel usa la cookie de sesión
     allow_methods=["*"],
     allow_headers=["*"],

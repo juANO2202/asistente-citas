@@ -14,12 +14,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import settings
 from app.modelos import ConversacionDB, MensajeDB, UsuarioDB
 from app.repositorio import ConflictoConversacion, Repositorio
-from app.whatsapp import ClienteWhatsApp, ErrorEnvio, enviar_mensaje
+from app.whatsapp import ClienteWhatsApp, ErrorEnvio, enviar_mensaje, limpiar_variable
 
 # Lo que se muestra de una conversación: los turnos con texto. Las llamadas a herramientas
 # y sus resultados son internos del asistente.
 VISIBLES = ("usuario", "asistente", "persona")
 TEXTO_MAX = 1000
+# Lo que queda anotado en la conversación cuando el personal reabre con una plantilla. El cliente
+# ve el texto de la plantilla en su WhatsApp; aquí solo se deja constancia de que se mandó.
+MARCA_PLANTILLA = "Mensaje de reapertura enviado"
 
 
 class NoEncontrada(Exception):
@@ -32,6 +35,14 @@ class EstadoIncorrecto(Exception):
 
 class VentanaCerrada(Exception):
     """Pasaron más de 24 h desde el último mensaje del cliente: WhatsApp no deja escribirle."""
+
+
+class VentanaAbierta(Exception):
+    """El cliente escribió hace menos de 24 h: se le puede escribir directamente, sin plantilla."""
+
+
+class PlantillaYaEnviada(Exception):
+    """Ya se mandó una plantilla y se espera la respuesta: repetirla sería insistirle al cliente."""
 
 
 class EnvioFallido(Exception):
@@ -73,6 +84,9 @@ class Detalle:
     canal: str = "web"
     contacto: str | None = None
     contacto_nombre: str | None = None
+    # Solo en WhatsApp: ¿se le puede escribir libremente? ¿se puede reabrir con la plantilla?
+    ventana_abierta: bool | None = None
+    plantilla_disponible: bool = False
 
 
 def _visibles():
@@ -146,6 +160,15 @@ class Bandeja:
             mensajes = [
                 MensajeVisible(m.orden, m.rol, m.texto, m.creado_en, autor) for m, autor in filas
             ]
+            ventana_abierta, plantilla_disponible = None, False
+            if conv.canal == "whatsapp":
+                ventana_abierta = self._ventana_abierta(sesion, conv.id)
+                plantilla_disponible = (
+                    conv.estado == "derivada"
+                    and not ventana_abierta
+                    and bool(settings.whatsapp_plantilla_reabrir)
+                    and not self._plantilla_reciente(sesion, conv.id)
+                )
             return Detalle(
                 conv.id,
                 conv.estado,
@@ -156,7 +179,38 @@ class Bandeja:
                 conv.canal,
                 conv.contacto,
                 conv.contacto_nombre,
+                ventana_abierta,
+                plantilla_disponible,
             )
+
+    @staticmethod
+    def _ventana() -> timedelta:
+        return timedelta(hours=settings.whatsapp_ventana_horas)
+
+    def _ventana_abierta(self, sesion: Session, conversacion_id: str) -> bool:
+        """¿El cliente escribió dentro de la ventana en la que WhatsApp deja responderle?"""
+        ultimo = sesion.scalar(
+            select(func.max(MensajeDB.creado_en)).where(
+                MensajeDB.conversacion_id == conversacion_id, MensajeDB.rol == "usuario"
+            )
+        )
+        return ultimo is not None and datetime.now(UTC) - _con_zona(ultimo) <= self._ventana()
+
+    def _plantilla_reciente(self, sesion: Session, conversacion_id: str) -> bool:
+        desde = datetime.now(UTC) - self._ventana()
+        return (
+            sesion.scalar(
+                select(func.count())
+                .select_from(MensajeDB)
+                .where(
+                    MensajeDB.conversacion_id == conversacion_id,
+                    MensajeDB.rol == "persona",
+                    MensajeDB.texto.like(f"{MARCA_PLANTILLA}%"),
+                    MensajeDB.creado_en >= desde,
+                )
+            )
+            or 0
+        ) > 0
 
     def responder(self, slug: str, conversacion_id: str, usuario_id: int, texto: str) -> int:
         """Agrega un mensaje de una persona del negocio. Devuelve su número de orden."""
@@ -197,17 +251,8 @@ class Bandeja:
             if conv is None or conv.canal != "whatsapp" or not conv.contacto:
                 return
             contacto = conv.contacto
-            ultimo_del_cliente = sesion.scalar(
-                select(func.max(MensajeDB.creado_en)).where(
-                    MensajeDB.conversacion_id == conversacion_id, MensajeDB.rol == "usuario"
-                )
-            )
-        ventana = timedelta(hours=settings.whatsapp_ventana_horas)
-        if (
-            ultimo_del_cliente is None
-            or datetime.now(UTC) - _con_zona(ultimo_del_cliente) > ventana
-        ):
-            raise VentanaCerrada
+            if not self._ventana_abierta(sesion, conversacion_id):
+                raise VentanaCerrada
         numero = self._repo.numero_de_whatsapp(slug)
         if self._whatsapp is None or numero is None:
             raise EnvioFallido("Este negocio no tiene WhatsApp configurado.")
@@ -215,6 +260,57 @@ class Bandeja:
             enviar_mensaje(self._whatsapp, numero, contacto, texto)
         except ErrorEnvio as error:
             raise EnvioFallido(str(error)) from None
+
+    def reabrir_con_plantilla(self, slug: str, conversacion_id: str, usuario_id: int) -> None:
+        """Escribe al cliente con la plantilla aprobada cuando ya no se le puede escribir libre.
+
+        Solo si la conversación está derivada, es de WhatsApp y la ventana de 24 h está cerrada.
+        Una sola vez por ventana: si el cliente no responde, insistirle solo molesta (y cuesta).
+        Se envía antes de anotarlo, como las respuestas: si Meta la rechaza no queda constancia.
+        """
+        if not settings.whatsapp_plantilla_reabrir:
+            raise EnvioFallido("No hay una plantilla de reapertura configurada.")
+        with self._fabrica() as sesion:
+            conv = self._de_este_negocio(sesion, slug, conversacion_id)
+            if conv is None:
+                raise NoEncontrada
+            if conv.estado != "derivada" or conv.canal != "whatsapp" or not conv.contacto:
+                raise EstadoIncorrecto
+            if self._ventana_abierta(sesion, conversacion_id):
+                raise VentanaAbierta
+            if self._plantilla_reciente(sesion, conversacion_id):
+                raise PlantillaYaEnviada
+            contacto, nombre_cliente = conv.contacto, conv.contacto_nombre or ""
+        numero = self._repo.numero_de_whatsapp(slug)
+        negocio = self._repo.obtener_negocio(slug)
+        if self._whatsapp is None or numero is None or negocio is None:
+            raise EnvioFallido("Este negocio no tiene WhatsApp configurado.")
+        variables = [limpiar_variable(nombre_cliente), limpiar_variable(negocio.nombre)]
+        try:
+            self._whatsapp.enviar_plantilla(
+                numero,
+                contacto,
+                settings.whatsapp_plantilla_reabrir,
+                settings.whatsapp_plantilla_idioma,
+                variables,
+            )
+        except ErrorEnvio as error:
+            raise EnvioFallido(str(error)) from None
+        nota = (
+            f"{MARCA_PLANTILLA} (plantilla «{settings.whatsapp_plantilla_reabrir}»). "
+            "Cuando el cliente responda, podrás escribirle aquí."
+        )
+        turno = {"rol": "persona", "texto": nota, "autor_id": usuario_id}
+        for intento in range(3):
+            cargada = self._repo.cargar_conversacion(slug, conversacion_id)
+            if cargada is None:
+                raise NoEncontrada
+            try:
+                self._repo.guardar_turnos(slug, conversacion_id, [turno], len(cargada[0]))
+                return
+            except ConflictoConversacion:
+                if intento == 2:
+                    raise
 
     def resolver(self, slug: str, conversacion_id: str, usuario_id: int) -> None:
         with self._fabrica() as sesion:
@@ -276,5 +372,7 @@ __all__ = [
     "EnvioFallido",
     "EstadoIncorrecto",
     "NoEncontrada",
+    "PlantillaYaEnviada",
+    "VentanaAbierta",
     "VentanaCerrada",
 ]

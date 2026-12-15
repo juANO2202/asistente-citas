@@ -39,6 +39,12 @@ teléfono, y las confirma, cancela o reactiva. Cada cambio queda en la tabla `au
   Lo guardado lo usa el asistente en su siguiente respuesta y se ve en la página pública. El personal no ve
   estas pestañas. Cada cambio queda en `auditoria`, y los de precio con el valor anterior. Si el nuevo horario
   deja fuera citas ya agendadas, el panel avisa cuántas (no se cancelan).
+- **Equipo (solo administrador):** la pestaña "Equipo" lista a las personas del negocio. El administrador agrega
+  personal (nombre, correo y una clave inicial que le dice en persona), da de baja o de alta (la baja cierra sus
+  sesiones al instante), y le fija una clave nueva si la olvidó (eso también levanta el bloqueo por intentos
+  fallidos). Solo gestiona al **personal** de su negocio: no puede tocar a otros administradores, a sí mismo ni a
+  otro negocio, y no puede crear administradores (hasta 25 personas de personal por negocio). Cada persona cambia su
+  propia clave con el botón "Mi clave"; eso cierra sus otras sesiones. Todo queda en `auditoria`, nunca con claves.
 - **Seguridad:** claves con argon2; sesión en una cookie `HttpOnly` (se guarda solo el hash del token, vence a
   las 12 h); 5 claves erróneas bloquean la cuenta 15 minutos; el negocio sale siempre de la cuenta, nunca de la
   URL; los POST de otros orígenes se rechazan. En producción la cookie exige HTTPS, y el frontend y la API deben
@@ -86,12 +92,38 @@ Cómo funciona:
 - **Personal:** responder una conversación de WhatsApp la envía al cliente. WhatsApp solo permite mensajes libres
   hasta 24 h después del último mensaje del cliente; pasado ese plazo el panel lo dice y no envía. Si el envío
   falla, el mensaje no se guarda y el panel muestra el motivo.
+- **Plantilla de reapertura:** pasadas las 24 h, la bandeja cambia la caja de respuesta por el botón "Enviar mensaje
+  de reapertura", que manda al cliente la plantilla aprobada por Meta con su nombre y el del negocio. Se puede
+  mandar una sola vez por ventana de 24 h (insistir molesta y cuesta), y solo en conversaciones de WhatsApp que
+  esperan a una persona. Cuando el cliente responde, vuelve la respuesta libre. Para activarla:
+  1. En WhatsApp Manager → *Plantillas de mensajes*, crea una plantilla en español con dos variables en el cuerpo,
+     por ejemplo `Hola {{1}}, te escribimos de {{2}} sobre tu consulta. Responde a este mensaje para que podamos
+     seguir conversando.` ({{1}} es el nombre del cliente y {{2}} el del negocio). Meta la revisa y decide su
+     categoría; si la considera de marketing, cada envío cuesta más.
+  2. Cuando esté aprobada, pon su nombre en `WHATSAPP_PLANTILLA_REABRIR` (y el idioma en
+     `WHATSAPP_PLANTILLA_IDIOMA`, `es` por defecto) en `backend/.env`. Sin nombre, el botón no se ofrece.
 - **Solo texto:** una foto o un audio recibe un aviso de que por ahora solo se leen mensajes de texto.
 
 Sin cuenta de Meta se puede probar todo el recorrido: pon `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y
 `WHATSAPP_ENVIO=consola` en `backend/.env`, reinicia el backend y ejecuta
 `python -m app.simular_whatsapp "¿Cuánto cuesta una limpieza?"`. El aviso se firma como el de Meta y la
 respuesta sale en el registro del backend. El modo consola solo existe con `ENTORNO=desarrollo`.
+
+## Probar desde el celular
+Con la PC y el celular en la misma red Wi-Fi, desde la raíz del proyecto:
+
+```powershell
+.\scripts\celular.ps1            # levanta PostgreSQL, backend y frontend escuchando en la red local
+.\scripts\celular.ps1 -Detener   # los apaga
+```
+
+Muestra la dirección para abrir en el celular (`http://<IP de tu PC>:3000`). La primera vez Windows bloquea las
+conexiones entrantes: el script imprime un comando para abrir los puertos 3000 y 8000 (en un PowerShell como
+administrador); solo deja pasar conexiones de tu red local. En desarrollo la API acepta páginas abiertas por la IP
+de la PC (`ORIGENES_RED_LOCAL`, apagable) y el frontend busca la API en la misma máquina que lo sirvió, así que
+no hace falta configurar nada más. En producción solo valen los orígenes de `ORIGENES_PERMITIDOS`. Mientras esté
+encendido, cualquiera de tu Wi-Fi puede abrir la app: no lo uses en una red pública. Pendiente de verificar en un
+teléfono real: el teclado en pantalla, la barra del navegador, la muesca y el retroceso táctil.
 
 ## Demos por negocio
 Cada negocio es un JSON en `backend/data/negocios/` (ejemplos con datos ficticios). `info` es solo el texto libre
@@ -118,6 +150,7 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Capa de proveedores de IA intercambiables (`PROVEEDOR_IA=gemini|claude`)
 - [x] Landing y chat web con agenda en vivo
 - [x] Revisión de la vista móvil (emulada: objetivos táctiles, zoom de iOS, alturas, panel)
+- [x] App lista para abrir desde el celular en la red local (`scripts/celular.ps1`)
 - [ ] Probar en un teléfono real: teclado, barra del navegador, muesca y retroceso táctil
 - [x] Persistencia en PostgreSQL: negocios y citas, con migraciones
 - [x] Persistir los historiales de chat
@@ -125,8 +158,8 @@ Por defecto las pruebas usan SQLite en memoria. Para correrlas contra PostgreSQL
 - [x] Inicio de sesión del negocio y agenda del panel (confirmar, cancelar, reactivar citas)
 - [x] Bandeja de conversaciones derivadas: leer, responder como persona y resolver
 - [x] Panel del dueño: editar servicios, precios y horarios; resumen de métricas
-- [ ] Gestionar usuarios del personal desde el panel (hoy: `python -m app.crear_usuario`)
+- [x] Gestionar al personal desde el panel (alta, baja, clave nueva) y que cada persona cambie su clave
 - [ ] RAG con la información de cada negocio
 - [x] WhatsApp Cloud API: webhook firmado, mismo asistente, respuestas del personal desde la bandeja
 - [ ] Probar WhatsApp con una cuenta real de Meta (hoy: avisos simulados y el envío contra un servidor falso)
-- [ ] Plantillas de WhatsApp para escribir al cliente pasadas las 24 horas
+- [x] Plantilla de reapertura para escribir pasadas las 24 horas (falta aprobarla en Meta y probarla con una cuenta real)

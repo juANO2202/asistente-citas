@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from app.config import settings
+from app.config import origen_permitido, settings
 from app.cuentas import Cuentas, Usuario
 from app.db import SessionLocal
 
@@ -22,7 +22,7 @@ CuentasDep = Annotated[Cuentas, Depends(obtener_cuentas)]
 def verificar_origen(request: Request) -> None:
     """Defensa extra contra CSRF: un POST desde otro sitio se rechaza aunque lleve la cookie."""
     origen = request.headers.get("origin")
-    if origen is not None and origen not in settings.origenes_permitidos:
+    if origen is not None and not origen_permitido(origen):
         raise HTTPException(status_code=403, detail="Origen no permitido")
 
 
@@ -102,6 +102,27 @@ def cerrar_sesion(request: Request, response: Response, cuentas: CuentasDep) -> 
     if token:
         cuentas.cerrar_sesion(token)
     response.delete_cookie(COOKIE, path="/")
+
+
+class CambioClave(BaseModel):
+    actual: str = Field(max_length=200)
+    nueva: str = Field(max_length=200)
+
+
+@router.post("/clave", status_code=204)
+def cambiar_clave(
+    datos: CambioClave, request: Request, usuario: UsuarioDep, cuentas: CuentasDep
+) -> None:
+    """Cada persona cambia su propia clave. Las demás sesiones suyas se cierran."""
+    try:
+        cambiada = cuentas.cambiar_clave(
+            usuario, datos.actual, datos.nueva, request.cookies.get(COOKIE)
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    if not cambiada:
+        raise HTTPException(status_code=400, detail="La clave actual no es correcta")
+    cuentas.registrar(usuario, "cuenta.cambiar_clave", f"usuario:{usuario.id}")
 
 
 @router.get("/yo", response_model=UsuarioOut)

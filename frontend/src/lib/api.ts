@@ -1,4 +1,9 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Sin NEXT_PUBLIC_API_URL, en el navegador la API se busca en la misma máquina que sirvió la
+// página (puerto 8000): así funciona igual con `localhost` en la PC y con su IP desde el celular.
+// En el servidor de Next (que corre en la PC) sigue siendo localhost.
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ??
+  (typeof window === "undefined" ? "http://localhost:8000" : `${window.location.protocol}//${window.location.hostname}:8000`);
 
 export type EstadoCita = "por_confirmar" | "confirmada";
 
@@ -150,6 +155,9 @@ export type ConversacionDetalle = {
   canal: "web" | "whatsapp";
   contacto: string | null;
   contacto_nombre: string | null;
+  // Solo en WhatsApp (null en la web): ¿se le puede escribir libremente? ¿se puede reabrir con la plantilla?
+  ventana_abierta: boolean | null;
+  plantilla_disponible: boolean;
 };
 
 export const conversacionesDelPanel = (estado: "derivada" | "resuelta") =>
@@ -163,6 +171,9 @@ export const responderConversacion = (id: string, texto: string) =>
     method: "POST",
     body: JSON.stringify({ texto }),
   });
+
+export const reabrirConPlantilla = (id: string) =>
+  pedirConSesion<{ estado: string }>(`/panel/conversaciones/${encodeURIComponent(id)}/plantilla`, { method: "POST" });
 
 export const resolverConversacion = (id: string) =>
   pedirConSesion<void>(`/panel/conversaciones/${encodeURIComponent(id)}/resolver`, { method: "POST" });
@@ -211,3 +222,31 @@ export const guardarNegocio = (cambios: CambiosNegocio) =>
   pedirConSesion<NegocioGuardado>("/panel/negocio", { method: "PUT", body: JSON.stringify(cambios) });
 
 export const resumenDelPanel = () => pedirConSesion<ResumenPanel>("/panel/resumen");
+
+// ---- Equipo (solo el administrador) y clave propia ----
+
+export type Miembro = {
+  id: number;
+  email: string;
+  nombre: string;
+  rol: "personal" | "admin";
+  activo: boolean;
+  ultimo_acceso: string | null;
+  bloqueado: boolean;
+};
+
+export const equipoDelPanel = () => pedirConSesion<Miembro[]>("/panel/equipo");
+
+export const agregarAlEquipo = (nuevo: { email: string; nombre: string; clave: string }) =>
+  pedirConSesion<Miembro>("/panel/equipo", { method: "POST", body: JSON.stringify(nuevo) });
+
+export const activarMiembro = (id: number, activo: boolean) =>
+  pedirConSesion<Miembro>(`/panel/equipo/${id}`, { method: "PATCH", body: JSON.stringify({ activo }) });
+
+export const restablecerClaveDe = (id: number, clave: string) =>
+  pedirConSesion<void>(`/panel/equipo/${id}/clave`, { method: "POST", body: JSON.stringify({ clave }) });
+
+export const cambiarMiClave = (actual: string, nueva: string) =>
+  pedirConSesion<void>("/auth/clave", { method: "POST", body: JSON.stringify({ actual, nueva }) });
+
+export const CLAVE_MIN = 10; // el mismo mínimo que el servidor (app/cuentas.py)
