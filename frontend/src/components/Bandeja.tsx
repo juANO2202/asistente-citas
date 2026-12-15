@@ -6,6 +6,7 @@ import {
   ErrorApi,
   conversacionesDelPanel,
   resolverConversacion,
+  reabrirConPlantilla,
   responderConversacion,
   verConversacion,
   type ConversacionDetalle,
@@ -242,6 +243,9 @@ function Conversacion({
   }
 
   const abierta = detalle.estado === "derivada";
+  // En WhatsApp, pasadas 24 h del último mensaje del cliente solo se le puede escribir con la plantilla.
+  const ventanaCerrada = detalle.canal === "whatsapp" && detalle.ventana_abierta === false;
+  const yaReabierta = detalle.mensajes.some((m) => m.rol === "persona" && m.texto.startsWith("Mensaje de reapertura enviado"));
 
   return (
     <section className="flex max-h-[calc(100dvh-10rem)] min-h-[24rem] flex-col rounded-2xl border border-line bg-white">
@@ -312,7 +316,31 @@ function Conversacion({
             {error}
           </p>
         )}
-        {abierta ? (
+        {abierta && ventanaCerrada ? (
+          <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
+            <p className="text-ink-2">
+              Pasaron más de 24 horas desde el último mensaje del cliente, y WhatsApp solo deja escribirle con un mensaje de
+              plantilla.
+            </p>
+            {detalle.plantilla_disponible ? (
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => void aplicar(() => reabrirConPlantilla(id))}
+                className="press mt-3 inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3"
+              >
+                <MessageCircle className="size-4" aria-hidden />
+                {enviando ? "Enviando…" : "Enviar mensaje de reapertura"}
+              </button>
+            ) : (
+              <p className="mt-2 text-ink-3">
+                {yaReabierta
+                  ? "Ya le enviaste el mensaje de reapertura. Podrás escribirle aquí cuando responda."
+                  : "No hay una plantilla de reapertura configurada. Pídele al administrador que la configure."}
+              </p>
+            )}
+          </div>
+        ) : abierta ? (
           <form onSubmit={enviar} className="flex items-end gap-2">
             <label htmlFor="respuesta" className="sr-only">
               Tu respuesta al cliente

@@ -157,6 +157,21 @@ def dividir(texto: str, limite: int = LIMITE_TEXTO) -> list[str]:
 class ClienteWhatsApp(Protocol):
     def enviar_texto(self, phone_number_id: str, destino: str, texto: str) -> None: ...
 
+    def enviar_plantilla(
+        self,
+        phone_number_id: str,
+        destino: str,
+        plantilla: str,
+        idioma: str,
+        variables: list[str],
+    ) -> None: ...
+
+
+def limpiar_variable(valor: str, maximo: int = 60) -> str:
+    """Meta rechaza las variables de una plantilla con saltos de línea, tabuladores o muchos
+    espacios seguidos, y un nombre de perfil puede traer de todo."""
+    return " ".join(valor.split())[:maximo] or "cliente"
+
 
 def enviar_mensaje(
     cliente: ClienteWhatsApp, phone_number_id: str, destino: str, texto: str
@@ -171,6 +186,12 @@ _ERRORES_CONOCIDOS = {
     131047: "Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp no deja "
     "escribirle hasta que él vuelva a escribir.",
     131026: "Ese número no puede recibir mensajes de WhatsApp.",
+    132001: "Meta no encuentra la plantilla: revisa su nombre e idioma en la configuración y que "
+    "esté aprobada.",
+    132000: "La plantilla espera otra cantidad de variables que las que se envían.",
+    132012: "Las variables no tienen el formato que pide la plantilla.",
+    132015: "Meta tiene la plantilla en pausa por su calidad: crea otra o espera a que se reactive.",
+    132016: "Meta deshabilitó la plantilla: crea una nueva y aprueba su texto.",
 }
 
 
@@ -181,6 +202,41 @@ class ClienteMeta:
         self._http = http or httpx.Client(timeout=10)
 
     def enviar_texto(self, phone_number_id: str, destino: str, texto: str) -> None:
+        self._enviar(
+            phone_number_id,
+            {
+                "messaging_product": "whatsapp",
+                "to": destino,
+                "type": "text",
+                "text": {"body": texto, "preview_url": False},
+            },
+        )
+
+    def enviar_plantilla(
+        self,
+        phone_number_id: str,
+        destino: str,
+        plantilla: str,
+        idioma: str,
+        variables: list[str],
+    ) -> None:
+        """Un mensaje de plantilla: la única forma de escribirle a alguien pasadas las 24 h."""
+        cuerpo = {"type": "body", "parameters": [{"type": "text", "text": v} for v in variables]}
+        self._enviar(
+            phone_number_id,
+            {
+                "messaging_product": "whatsapp",
+                "to": destino,
+                "type": "template",
+                "template": {
+                    "name": plantilla,
+                    "language": {"code": idioma},
+                    "components": [cuerpo] if variables else [],
+                },
+            },
+        )
+
+    def _enviar(self, phone_number_id: str, cuerpo: dict) -> None:
         if not settings.whatsapp_access_token:
             raise ErrorEnvio("WhatsApp no está configurado: falta el token de acceso.")
         url = f"{settings.whatsapp_graph_url}/{settings.whatsapp_api_version}/{phone_number_id}/messages"
@@ -188,12 +244,7 @@ class ClienteMeta:
             respuesta = self._http.post(
                 url,
                 headers={"Authorization": f"Bearer {settings.whatsapp_access_token}"},
-                json={
-                    "messaging_product": "whatsapp",
-                    "to": destino,
-                    "type": "text",
-                    "text": {"body": texto, "preview_url": False},
-                },
+                json=cuerpo,
             )
         except httpx.HTTPError as error:
             log.warning("No se pudo contactar a WhatsApp: %s", type(error).__name__)
@@ -221,6 +272,23 @@ class ClienteConsola:
 
     def enviar_texto(self, phone_number_id: str, destino: str, texto: str) -> None:
         log.warning("[whatsapp-consola] %s -> %s: %s", phone_number_id, destino, texto)
+
+    def enviar_plantilla(
+        self,
+        phone_number_id: str,
+        destino: str,
+        plantilla: str,
+        idioma: str,
+        variables: list[str],
+    ) -> None:
+        log.warning(
+            "[whatsapp-consola] %s -> %s: plantilla %s (%s) %s",
+            phone_number_id,
+            destino,
+            plantilla,
+            idioma,
+            variables,
+        )
 
 
 def crear_cliente() -> ClienteWhatsApp:

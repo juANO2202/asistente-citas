@@ -244,12 +244,18 @@ class Enviados:
 
     def __init__(self):
         self.mensajes: list[tuple[str, str, str]] = []
+        self.plantillas: list[tuple] = []
         self.fallar: ErrorEnvio | None = None
 
     def enviar_texto(self, phone_number_id, destino, texto):
         if self.fallar:
             raise self.fallar
         self.mensajes.append((phone_number_id, destino, texto))
+
+    def enviar_plantilla(self, phone_number_id, destino, plantilla, idioma, variables):
+        if self.fallar:
+            raise self.fallar
+        self.plantillas.append((phone_number_id, destino, plantilla, idioma, variables))
 
     @property
     def textos(self):
@@ -693,3 +699,264 @@ def test_una_entrega_fallida_queda_en_el_registro_sin_el_numero_del_cliente(wa, 
     assert _mandar(wa, fallo).status_code == 200
     assert "131030" in caplog.text and "allowed list" in caplog.text
     assert CLIENTE not in caplog.text
+
+
+# ---------- plantillas: escribir pasadas las 24 horas ----------
+
+PLANTILLA = "reabrir_conversacion"
+
+
+@pytest.fixture
+def con_plantilla(monkeypatch):
+    monkeypatch.setattr(settings, "whatsapp_plantilla_reabrir", PLANTILLA)
+    monkeypatch.setattr(settings, "whatsapp_plantilla_idioma", "es")
+
+
+def _envejecer_al_cliente(repo, horas=None):
+    """Hace que el último mensaje del cliente sea de hace más de 24 horas."""
+    horas = horas or settings.whatsapp_ventana_horas + 1
+    vieja = datetime.now(UTC) - timedelta(hours=horas)
+    with repo._fabrica() as s:
+        s.execute(update(MensajeDB).where(MensajeDB.rol == "usuario").values(creado_en=vieja))
+        s.commit()
+
+
+def _reabrir(wa, cid):
+    return wa.http.post(f"/panel/conversaciones/{cid}/plantilla")
+
+
+def test_meta_recibe_la_plantilla_con_su_nombre_idioma_y_variables(monkeypatch):
+    pedidos = []
+
+    def manejador(pedido: httpx.Request):
+        pedidos.append(json.loads(pedido.content))
+        return httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
+
+    meta = _meta(manejador, monkeypatch)
+    meta.enviar_plantilla(NUMERO_ID, CLIENTE, PLANTILLA, "es", ["Ana", "Consultorio Sonrisa"])
+
+    (cuerpo,) = pedidos
+    assert cuerpo["type"] == "template" and cuerpo["to"] == CLIENTE
+    assert cuerpo["template"]["name"] == PLANTILLA
+    assert cuerpo["template"]["language"] == {"code": "es"}
+    assert cuerpo["template"]["components"] == [
+        {
+            "type": "body",
+            "parameters": [
+                {"type": "text", "text": "Ana"},
+                {"type": "text", "text": "Consultorio Sonrisa"},
+            ],
+        }
+    ]
+
+
+def test_una_plantilla_sin_variables_no_manda_componentes(monkeypatch):
+    pedidos = []
+    meta = _meta(
+        lambda p: pedidos.append(json.loads(p.content)) or httpx.Response(200), monkeypatch
+    )
+    meta.enviar_plantilla(NUMERO_ID, CLIENTE, PLANTILLA, "es", [])
+    assert pedidos[0]["template"]["components"] == []
+
+
+@pytest.mark.parametrize(
+    "codigo, texto",
+    [(132001, "plantilla"), (132000, "variables"), (132015, "pausa"), (132016, "deshabilitó")],
+)
+def test_los_errores_de_plantilla_de_meta_se_explican(monkeypatch, codigo, texto):
+    falla = {"error": {"code": codigo, "message": "x"}}
+    meta = _meta(lambda p: httpx.Response(400, json=falla), monkeypatch)
+    with pytest.raises(ErrorEnvio, match=texto):
+        meta.enviar_plantilla(NUMERO_ID, CLIENTE, PLANTILLA, "es", ["Ana", "X"])
+
+
+def test_las_variables_se_limpian_para_que_meta_las_acepte():
+    # Un nombre de perfil puede traer saltos de línea, tabuladores y espacios de más.
+    assert whatsapp.limpiar_variable("  Ana\n\tTorres   Paz ") == "Ana Torres Paz"
+    assert whatsapp.limpiar_variable("x" * 200) == "x" * 60
+    assert whatsapp.limpiar_variable("") == "cliente"
+    assert whatsapp.limpiar_variable(" \n ") == "cliente"
+
+
+def test_la_ventana_se_ve_en_el_detalle_de_la_conversacion(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    detalle = wa.http.get(f"/panel/conversaciones/{cid}").json()
+    assert detalle["ventana_abierta"] is True and detalle["plantilla_disponible"] is False
+
+    _envejecer_al_cliente(wa.repo)
+    detalle = wa.http.get(f"/panel/conversaciones/{cid}").json()
+    assert detalle["ventana_abierta"] is False and detalle["plantilla_disponible"] is True
+
+
+def test_sin_plantilla_configurada_no_se_ofrece_reabrir(wa, monkeypatch):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    detalle = wa.http.get(f"/panel/conversaciones/{cid}").json()
+    assert detalle["ventana_abierta"] is False and detalle["plantilla_disponible"] is False
+    r = _reabrir(wa, cid)
+    assert r.status_code == 502 and "plantilla" in r.json()["detail"]
+    assert wa.enviados.plantillas == []
+
+
+def test_una_conversacion_web_no_tiene_ventana(wa, con_plantilla):
+    wa.repo.guardar_turnos(
+        NEGOCIO,
+        "web1",
+        [
+            {"rol": "usuario", "texto": "Quiero hablar con alguien"},
+            {"rol": "asistente", "texto": "Te paso", "llamadas": [], "crudo": None},
+        ],
+        0,
+        derivar_motivo="pidió una persona",
+    )
+    _entrar(wa)
+    detalle = wa.http.get("/panel/conversaciones/web1").json()
+    assert detalle["ventana_abierta"] is None and detalle["plantilla_disponible"] is False
+    assert _reabrir(wa, "web1").status_code == 409  # la plantilla es solo de WhatsApp
+    assert wa.enviados.plantillas == []
+
+
+def test_reabrir_con_la_plantilla_le_escribe_al_cliente_y_deja_constancia(
+    wa, monkeypatch, con_plantilla
+):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+
+    r = _reabrir(wa, cid)
+
+    assert r.status_code == 201
+    negocio = wa.repo.obtener_negocio(NEGOCIO).nombre
+    assert wa.enviados.plantillas == [(NUMERO_ID, CLIENTE, PLANTILLA, "es", ["Ana", negocio])]
+    assert wa.enviados.mensajes == []  # no es un mensaje libre
+    ultimo = wa.repo.cargar_historial(NEGOCIO, cid)[-1]
+    assert ultimo["rol"] == "persona" and "reapertura" in ultimo["texto"]
+    detalle = wa.http.get(f"/panel/conversaciones/{cid}").json()
+    assert detalle["plantilla_disponible"] is False  # ya se mandó: se espera al cliente
+
+
+def test_la_plantilla_no_se_manda_dos_veces_seguidas(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, cid).status_code == 201
+    segunda = _reabrir(wa, cid)
+    assert segunda.status_code == 409 and "Espera" in segunda.json()["detail"]
+    assert len(wa.enviados.plantillas) == 1
+
+
+def test_si_el_cliente_sigue_sin_responder_pasadas_otras_24_horas_se_puede_insistir(
+    wa, monkeypatch, con_plantilla
+):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, cid).status_code == 201
+    vieja = datetime.now(UTC) - timedelta(hours=settings.whatsapp_ventana_horas + 1)
+    with wa.repo._fabrica() as s:
+        s.execute(update(MensajeDB).where(MensajeDB.rol == "persona").values(creado_en=vieja))
+        s.commit()
+    assert _reabrir(wa, cid).status_code == 201
+    assert len(wa.enviados.plantillas) == 2
+
+
+def test_con_la_ventana_abierta_no_hace_falta_plantilla(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    r = _reabrir(wa, cid)
+    assert r.status_code == 409 and "directamente" in r.json()["detail"]
+    assert wa.enviados.plantillas == []
+
+
+def test_si_el_cliente_responde_a_la_plantilla_se_le_puede_escribir_libremente(
+    wa, monkeypatch, con_plantilla
+):
+    proveedor = ProveedorQueDeriva()
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: proveedor)
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, cid).status_code == 201
+    llamadas = proveedor.llamadas
+
+    _mandar(wa, aviso("Sí, sigo con el dolor", wamid="wamid.respuesta"))
+
+    assert proveedor.llamadas == llamadas  # el asistente sigue callado: hay una persona
+    detalle = wa.http.get(f"/panel/conversaciones/{cid}").json()
+    assert detalle["ventana_abierta"] is True and detalle["plantilla_disponible"] is False
+    r = wa.http.post(f"/panel/conversaciones/{cid}/mensajes", json={"texto": "Te esperamos hoy"})
+    assert r.status_code == 201
+    assert wa.enviados.textos[-1] == "Te esperamos hoy"
+
+
+def test_si_meta_rechaza_la_plantilla_no_queda_constancia(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    wa.enviados.fallar = ErrorEnvio("Meta no encuentra la plantilla")
+    r = _reabrir(wa, cid)
+    assert r.status_code == 502 and "plantilla" in r.json()["detail"]
+    assert "reapertura" not in wa.repo.cargar_historial(NEGOCIO, cid)[-1].get("texto", "")
+    wa.enviados.fallar = None
+    assert _reabrir(wa, cid).status_code == 201  # se puede reintentar
+
+
+def test_el_nombre_de_perfil_con_saltos_de_linea_se_limpia_antes_de_enviar(
+    wa, monkeypatch, con_plantilla
+):
+    monkeypatch.setattr(agente, "obtener_proveedor", lambda: ProveedorQueDeriva())
+    _mandar(wa, aviso("Me duele", wamid="wamid.1", nombre="  Ana\nTorres\t"))
+    (conv,) = _conversaciones(wa.repo)
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, conv.id).status_code == 201
+    assert wa.enviados.plantillas[0][4][0] == "Ana Torres"
+
+
+def test_solo_las_conversaciones_del_propio_negocio_se_reabren(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    wa.cuentas.crear_usuario("barbero@x.test", "Barbero", "personal", CLAVE, "barberia-demo")
+    r = wa.http.post("/auth/login", json={"email": "barbero@x.test", "clave": CLAVE})
+    assert r.status_code == 200
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, cid).status_code == 404
+    assert wa.enviados.plantillas == []
+
+
+def test_reabrir_exige_sesion_y_queda_auditado(wa, monkeypatch, con_plantilla):
+    cid = _derivada_por_whatsapp(wa, monkeypatch)
+    assert _reabrir(wa, cid).status_code == 401
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, cid).status_code == 201
+    with wa.repo._fabrica() as s:
+        from app.modelos import AuditoriaDB
+
+        acciones = s.scalars(select(AuditoriaDB.accion)).all()
+    assert "conversacion.reabrir" in acciones
+
+
+def test_aunque_una_conversacion_web_tuviera_contacto_no_se_le_manda_una_plantilla(
+    wa, con_plantilla
+):
+    wa.repo.guardar_turnos(
+        NEGOCIO,
+        "web2",
+        [
+            {"rol": "usuario", "texto": "Quiero hablar con alguien"},
+            {"rol": "asistente", "texto": "Te paso", "llamadas": [], "crudo": None},
+        ],
+        0,
+        derivar_motivo="pidió una persona",
+    )
+    with wa.repo._fabrica() as s:
+        s.execute(
+            update(ConversacionDB).where(ConversacionDB.id == "web2").values(contacto=CLIENTE)
+        )
+        s.commit()
+    _entrar(wa)
+    _envejecer_al_cliente(wa.repo)
+    assert _reabrir(wa, "web2").status_code == 409
+    assert wa.enviados.plantillas == []

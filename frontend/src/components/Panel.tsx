@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, LogOut, Phone, RotateCcw, X } from "lucide-react";
+import { Check, KeyRound, LogOut, Phone, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ErrorApi,
@@ -17,6 +17,8 @@ import {
 } from "@/lib/api";
 import { formatearFecha } from "./Agenda";
 import { Bandeja } from "./Bandeja";
+import { CambiarClave } from "./CambiarClave";
+import { Equipo } from "./Equipo";
 import { NegocioForm } from "./NegocioForm";
 import { Resumen } from "./Resumen";
 
@@ -240,7 +242,7 @@ function Citas({ alSalir }: { alSalir: () => void }) {
   );
 }
 
-type Vista = "resumen" | "citas" | "conversaciones" | "negocio";
+type Vista = "resumen" | "citas" | "conversaciones" | "equipo" | "negocio";
 
 function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void }) {
   // Resumen y datos del negocio son del administrador; el personal entra directo a las citas.
@@ -248,6 +250,7 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
   const [vista, setVista] = useState<Vista>(esAdmin ? "resumen" : "citas");
   const [negocio, setNegocio] = useState<string | null>(null);
   const [esperando, setEsperando] = useState(0);
+  const [cambiandoClave, setCambiandoClave] = useState(false);
 
   useEffect(() => {
     if (usuario.negocio_slug) obtenerNegocio(usuario.negocio_slug).then((n) => setNegocio(n.nombre), () => {});
@@ -321,6 +324,14 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
             <span className="hidden sm:inline">{usuario.nombre}</span>
             <button
               type="button"
+              onClick={() => setCambiandoClave(true)}
+              className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 hover:border-ink-3 hover:text-ink"
+            >
+              <KeyRound className="size-4" aria-hidden />
+              Mi clave
+            </button>
+            <button
+              type="button"
               onClick={() => void salir()}
               className="press inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 hover:border-ink-3 hover:text-ink"
             >
@@ -347,13 +358,16 @@ function Interior({ usuario, alSalir }: { usuario: Usuario; alSalir: () => void 
           {esAdmin && pestana("resumen", "Resumen")}
           {pestana("citas", "Citas")}
           {pestana("conversaciones", "Conversaciones", esperando)}
+          {esAdmin && pestana("equipo", "Equipo")}
           {esAdmin && pestana("negocio", "Mi negocio")}
         </div>
       </header>
       {vista === "resumen" && <Resumen alSalir={alSalir} />}
       {vista === "citas" && <Citas alSalir={alSalir} />}
       {vista === "conversaciones" && <Bandeja alSalir={alSalir} />}
+      {vista === "equipo" && <Equipo alSalir={alSalir} />}
       {vista === "negocio" && <NegocioForm alSalir={alSalir} />}
+      {cambiandoClave && <CambiarClave alCerrar={() => setCambiandoClave(false)} alSalir={alSalir} />}
     </>
   );
 }
